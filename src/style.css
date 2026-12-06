@@ -300,3 +300,17 @@ button.on:hover { background: rgba(79, 195, 255, .3); }
 .stp-v.stp-list::after, #fmenu .stp-v.stp-list::after { content: none; }
 #fmenu .stp-row .stp-dd, .stp-dd { flex: none; align-self: stretch; min-height: 0; width: 34px; padding: 0; border: 0; border-left: 1px solid var(--hud-line); border-radius: 0 12px 12px 0; background: transparent; color: var(--accent-cyan); font-size: 18px; letter-spacing: 0; }
 .stp-native { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; opacity: 0; pointer-events: none; }
+
+/* ==== wind: corner rose + compass card ==== */
+#windrose { position: fixed; right: 10px; top: calc(var(--top) + 6px); z-index: 9; width: 64px; padding: 4px 0 4px; display: flex; flex-direction: column; align-items: center; gap: 0; background: var(--bg-glass); border-radius: 14px; }
+#w-rose { width: 48px; height: 48px; }
+#w-rose-v { font: 600 10px var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+#windcard { position: fixed; right: 70px; bottom: calc(var(--sheet-h) + var(--bottom-safe) + var(--vv-b) + 14px); z-index: 13; width: min(260px, calc(100vw - 90px)); padding: 10px; border-radius: 22px; border: 1px solid var(--hud-line); background: var(--hud-bg); backdrop-filter: blur(14px); box-shadow: var(--shadow-float), var(--glow-cyan); display: flex; flex-direction: column; gap: 6px; max-height: calc(var(--vvh) - var(--top) - 24px); overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 900px), (orientation: landscape) and (max-height: 560px) { #windcard { bottom: calc(18px + var(--bottom-safe) + var(--vv-b)); } }
+#windcard header { display: flex; justify-content: space-between; align-items: center; font: 800 13px var(--font-ui); letter-spacing: .1em; color: var(--accent-cyan); }
+#windcard header button { min-height: 30px; width: 34px; padding: 0; border-color: var(--accent-danger); color: #ff8a8a; }
+#w-dial { width: 132px; height: 132px; align-self: center; touch-action: none; cursor: grab; }
+#w-from { text-align: center; font: 700 12px var(--font-mono); } #w-speed { text-align: center; font: 600 12px var(--font-mono); color: var(--text-muted); }
+.w-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.w-presets button { min-height: 30px; padding: 0 2px; font-size: 11px; }
+body.flying #windrose, body.flying #windcard { display: none; }

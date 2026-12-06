@@ -50,7 +50,7 @@
 
   <button id="go" class="action" hidden>💥 Detonate</button>
   <button id="abort" class="action abort" hidden>Abort</button>
-  <div id="mapctl"><button id="mc-in" aria-label="Zoom in">+</button><button id="mc-out" aria-label="Zoom out">−</button><button id="mc-home" aria-label="Re-centre map">⌖</button></div>
+  <div id="mapctl"><button id="mc-in" aria-label="Zoom in">+</button><button id="mc-out" aria-label="Zoom out">−</button><button id="mc-wind" aria-label="Wind">🌬</button><button id="mc-home" aria-label="Re-centre map">⌖</button></div>
   <button id="fly-exit" hidden>✕ Exit flight</button>
 
   <!-- floating attack menu: opens at the tapped spot; one screen at a time, Back returns, red X closes -->
@@ -84,6 +84,16 @@
     <div class="fm-screen" data-screen="wextra" hidden></div>
   </div>
 
+  <button id="windrose" aria-label="Wind direction"><canvas id="w-rose"></canvas><span id="w-rose-v"></span></button>
+  <section id="windcard" hidden aria-label="Wind">
+    <header><b>WIND</b><button id="w-close" aria-label="Close wind menu">✕</button></header>
+    <canvas id="w-dial" aria-label="Wind dial: drag to set the direction"></canvas>
+    <div id="w-from"></div><div id="w-speed"></div>
+    <div><b id="ws-v" hidden>5</b><input id="ws" data-title="Wind speed (m/s)" type="range" min="0" max="30" value="5" /></div>
+    <div><b id="wd-v" hidden>90</b><input id="wd" data-title="Wind blows toward (°, 0=N 90=E)" type="range" min="0" max="359" value="90" /></div>
+    <div class="w-presets"><button data-ws="0">Calm</button><button data-ws="5">Breeze</button><button data-ws="15">Strong</button><button data-ws="28">Storm</button></div>
+  </section>
+
   <section id="panel" class="peek">
     <div id="grip" aria-label="Resize panel"><span></span></div>
     <div id="peek-line">Tap the map to pick a target</div>
@@ -100,8 +110,6 @@
       <p id="update-status" style="display:none"></p>
       <div class="row"><button class="pwa-install" hidden>Install app</button><button id="to-menu">Title menu</button></div>
       <p class="ios-hint" hidden>iPhone / iPad: tap Share, then Add to Home Screen.</p>
-      <div><b id="ws-v" hidden>5</b><input id="ws" data-title="Wind speed (m/s)" type="range" min="0" max="30" value="5" /></div>
-      <div><b id="wd-v" hidden>90</b><input id="wd" data-title="Wind blows toward (°, 0=N 90=E)" type="range" min="0" max="359" value="90" /></div>
       <label class="check"><input id="show-fw" type="checkbox" /> Show fireworks factories</label>
       <button id="quality" title="Low quality uses 80 m voxel columns (half resolution) for more fps">Quality: High</button>
       <div><b id="px-v" hidden>3</b><input id="px" data-title="Pixel size" type="range" min="1" max="4" value="3" /></div>

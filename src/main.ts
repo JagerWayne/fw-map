@@ -18,6 +18,7 @@ import { createStrike, GROUPS, size } from "./strike.ts";
 import type { Ctx, Site } from "./ctx.ts";
 import { Debris, MAX_DEBRIS } from "./debris.ts";
 import { Effects } from "./effects.ts";
+import { cameraBearing, createWind } from "./ui/wind.ts";
 import { createFlight } from "./flight/flight.ts";
 import { CELL, COLS, LAT0, LAT1, LOCALITIES, LON0, LON1, LOW_QUALITY, nearestLocality, ROWS, Terrain, toXZ, view, WU } from "./terrain.ts";
 
@@ -404,8 +405,7 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   const f = $("flash");
   f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
-  sound.boom(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
-  sound.crack(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
+  sound.impact(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
   shake.add(dCam / 3000, Math.min(0.12, 0.03 * Math.max(0, res.seismicMl - 1)) * sk, 2, 3 + res.seismicMl); // seismic sway: slow, long, arrives with the P-wave
   shell.collapse(); // phones: keep the blast in view; the summary line shows the headline numbers
   updateHud();
@@ -532,7 +532,7 @@ const projectiles = new Projectiles(terrain, camera, (w, hit) => {
     { id: "impact", name: w.label + " impact", locality: nearestLocality(hit.x, hit.z).name, lat, lon, x: hit.x, z: hit.z });
 });
 scene.add(projectiles.group);
-projectiles.onLaunch = (w) => sound.launch(w.kind);
+projectiles.onLaunch = (w) => sound.launch(w.kind, w.explosiveKg ?? 250);
 const strike = createStrike(ctx, projectiles);
 strike.onChange = updateHud;
 const flight = createFlight(ctx, projectiles);
@@ -565,9 +565,14 @@ function loop() {
   const sdt = flight.active && flight.paused ? 0 : dt; // pausing flight freezes the whole sim
   const bomb = projectiles.list.find((p) => p.w.kind === "bomb" && p.delay <= 0 && p.s.vy < -20);
   if (bomb && !sdt) sound.whistle(0, 0);
-  else if (bomb) { const d = camera.position.distanceTo(projectiles.worldPos(bomb)); sound.whistle(Math.max(0, 1 - d / 400), 600 + 2 * Math.hypot(bomb.s.vx, bomb.s.vy, bomb.s.vz)); }
+  else if (bomb) {
+    const d = camera.position.distanceTo(projectiles.worldPos(bomb)), agl = bomb.s.y - terrain.heightAt(bomb.s.x, bomb.s.z);
+    // the whistle cuts out in the last moments before impact, as real ones do
+    sound.whistle(agl < 60 ? 0 : Math.max(0, 1 - d / 400), 600 + 2 * Math.hypot(bomb.s.vx, bomb.s.vy, bomb.s.vz));
+  }
   else sound.whistle(0, 0);
   water.update(sdt, windMs()); clouds.update(sdt, windMs());
+  windUI.update(cameraBearing(controls.target.x - camera.position.x, controls.target.z - camera.position.z));
   debris.update(sdt); blast.update(sdt); effects.update(sdt); shake.update(dt); projectiles.update(sdt);
   if (flight.active) flight.update(dt); else strike.update(dt);
   // marker size follows camera distance so beacons stay clickable when zoomed out
@@ -610,6 +615,7 @@ if (!localStorage.getItem("fw-map.seen")) {
   setTimeout(() => ctx.toast(TOUCH ? "Tap anywhere to pick a target · Fly to pilot" : "Click anywhere to pick a target · Fly to pilot"), 800);
 }
 mountSteppers(document.body);
+const windUI = createWind();
 document.querySelector('[data-screen="weapon"]')!.prepend(stepper($<HTMLSelectElement>("st-w"), "Weapon")); // after strike.ts filled the list
 sync();
 updateHud();

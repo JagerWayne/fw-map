@@ -210,6 +210,15 @@ export class Sound {
   private ctx?: AudioContext;
   private eng?: { f: BiquadFilterNode; g: GainNode };
   private whi?: { f: BiquadFilterNode; g: GainNode };
+  private tone?: { o1: OscillatorNode; o2: OscillatorNode; g: GainNode };
+  /** Two slightly detuned sines with a fast flutter: the thin falling-bomb whistle. */
+  private makeTone() {
+    const c = this.ac(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), o1 = c.createOscillator(), o2 = c.createOscillator();
+    g.gain.value = 0; lfo.frequency.value = 11; lg.gain.value = 0.02; lfo.connect(lg).connect(g.gain);
+    o1.type = "sine"; o2.type = "triangle"; o1.connect(g); o2.connect(g); g.connect(c.destination);
+    o1.start(); o2.start(); lfo.start();
+    return { o1, o2, g };
+  }
   private ac() { return (this.ctx ??= new AudioContext()); }
   /** Create/resume the context; call from a user gesture (mobile browsers block audio until then). */
   unlock() { const c = this.ac(); if (c.state === "suspended") void c.resume(); }
@@ -245,6 +254,28 @@ export class Sound {
     f.type = "highpass"; f.frequency.value = 900; g.gain.value = 0.15 + 0.6 * power;
     s.connect(f).connect(g).connect(c.destination); s.start(c.currentTime + delayS);
   }
+  /**
+   * Full explosion: a sub-bass thump, a mid crunch, the shock crack, the low boom and a rolling echo tail for big blasts.
+   * power 0..1 (log yield); delayS is the sound's travel time to the camera.
+   */
+  impact(power: number, delayS: number) {
+    if (this.muted) return;
+    const c = this.ac(), t = c.currentTime + delayS, v = 0.9 + Math.random() * 0.2, far = Math.min(1, delayS / 6);
+    const o = c.createOscillator(), og = c.createGain();
+    o.frequency.setValueAtTime(95 * v, t); o.frequency.exponentialRampToValueAtTime(26, t + 0.7 + power);
+    og.gain.setValueAtTime(0.9 * (0.3 + 0.7 * power) * (1 - far * 0.5), t); og.gain.exponentialRampToValueAtTime(0.001, t + 1 + 2.5 * power);
+    o.connect(og).connect(c.destination); o.start(t); o.stop(t + 4);
+    const cr = this.noise(1.1, 0.25), cf = c.createBiquadFilter(), cg = c.createGain(); // crunch: noise whose filter closes as it decays
+    cf.type = "lowpass"; cf.frequency.setValueAtTime(2600 * (1 - far * 0.6), t); cf.frequency.exponentialRampToValueAtTime(180, t + 1.1);
+    cg.gain.value = 0.35 + 0.5 * power; cr.connect(cf).connect(cg).connect(c.destination); cr.start(t);
+    this.crack(power, delayS); this.boom(power, delayS);
+    if (power > 0.35) { // rolling echo: feedback delay off a low-passed copy of the boom
+      const src = this.noise(2.2, 0.6), lf = c.createBiquadFilter(), dl = c.createDelay(1), fb = c.createGain(), eg = c.createGain();
+      lf.type = "lowpass"; lf.frequency.value = 500; dl.delayTime.value = 0.27; fb.gain.value = 0.5; eg.gain.value = 0.35 * power;
+      src.connect(lf).connect(eg).connect(c.destination); lf.connect(dl); dl.connect(fb).connect(dl); dl.connect(eg);
+      src.start(t + 0.1);
+    }
+  }
   boom(power: number, delayS: number) {
     if (this.muted) return;
     const c = this.ac(), s = this.noise(4, 0.9), f = c.createBiquadFilter(), g = c.createGain();
@@ -252,8 +283,9 @@ export class Sound {
     s.connect(f).connect(g).connect(c.destination); s.start(c.currentTime + delayS);
   }
   /** Launch sound: motor whoosh for rockets, a flat bang for shells, a soft clunk for released bombs. */
-  launch(kind: "bomb" | "rocket" | "shell") {
+  launch(kind: "bomb" | "rocket" | "shell", kg = 250) {
     if (this.muted) return;
+    if (kind === "bomb") return this.release(kg);
     const c = this.ac(), t = c.currentTime, f = c.createBiquadFilter(), g = c.createGain();
     const s = this.noise(kind === "rocket" ? 1.6 : 0.5, kind === "rocket" ? 0.7 : kind === "shell" ? 0.08 : 0.04);
     f.type = kind === "rocket" ? "bandpass" : "lowpass"; f.Q.value = 1.5;
@@ -262,6 +294,21 @@ export class Sound {
     g.gain.value = kind === "shell" ? 0.5 : kind === "rocket" ? 0.3 : 0.2;
     s.connect(f).connect(g).connect(c.destination); s.start(t);
   }
+  /** Bomb leaving the rack: a metallic clunk and click, then a rush of air as it drops away. Heavier bombs sound deeper. */
+  private release(kg: number) {
+    const c = this.ac(), t = c.currentTime, heavy = Math.min(1, Math.log10(kg + 1) / 4), v = 0.9 + Math.random() * 0.2;
+    const o = c.createOscillator(), og = c.createGain();
+    o.type = "triangle"; o.frequency.setValueAtTime((190 - 90 * heavy) * v, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.16);
+    og.gain.setValueAtTime(0.35, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(og).connect(c.destination); o.start(t); o.stop(t + 0.22);
+    const k = this.noise(0.05, 0.012), kf = c.createBiquadFilter(), kg2 = c.createGain(); // latch click
+    kf.type = "highpass"; kf.frequency.value = 2200; kg2.gain.value = 0.3; k.connect(kf).connect(kg2).connect(c.destination); k.start(t);
+    const a = this.noise(0.9, 0.3), af = c.createBiquadFilter(), ag = c.createGain(); // air rush as it falls clear
+    af.type = "bandpass"; af.Q.value = 0.8; af.frequency.setValueAtTime(400, t + 0.1); af.frequency.exponentialRampToValueAtTime(1400, t + 0.8);
+    ag.gain.setValueAtTime(0, t); ag.gain.linearRampToValueAtTime(0.12, t + 0.2); ag.gain.exponentialRampToValueAtTime(0.001, t + 0.9);
+    a.connect(af).connect(ag).connect(c.destination); a.start(t + 0.1);
+  }
+
   /** Continuous jet roar (filtered noise, no buzz); throttle 0..1. on=false fades it out. */
   engine(throttle: number, on = true) {
     if (this.muted && on) return;
@@ -277,6 +324,10 @@ export class Sound {
     if (this.muted && level > 0) return;
     if (!level && !this.whi) return;
     const c = this.ac();
+    this.tone ??= this.makeTone();
+    const f = Math.min(1900, 380 + pitch * 0.55 * (0.55 + 0.7 * level)); // pitch climbs as the bomb closes in (Doppler-like)
+    this.tone.o1.frequency.setTargetAtTime(f, c.currentTime, 0.08); this.tone.o2.frequency.setTargetAtTime(f * 1.012, c.currentTime, 0.08);
+    this.tone.g.gain.setTargetAtTime(level * 0.07, c.currentTime, level ? 0.08 : 0.03);
     this.whi ??= this.loop("bandpass", 3);
     this.whi.f.frequency.setTargetAtTime(Math.min(900, pitch * 0.5), c.currentTime, 0.1); // half the old tone, capped: no shriek
     this.whi.g.gain.setTargetAtTime(level * 0.25, c.currentTime, 0.1);
