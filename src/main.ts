@@ -217,7 +217,6 @@ $("go").onclick = () => {
   if (!sel || counting) return;
   let n = +el.dl.value;
   sound.tick(); // unlocks audio inside a user gesture
-  if (TOUCH) $("modal").hidden = true; // phones: the sheet would cover the blast; tapping the beacon reopens it
   if (n === 0) return explode();
   setCounting(true);
   $("count").textContent = String(n);
@@ -233,6 +232,7 @@ $("abort").onclick = () => { clearInterval(cdTimer); setCounting(false); };
 
 function explode() {
   if (sel) detonateAt(sel.x, sel.z, input(), null);
+  if (TOUCH) $("modal").hidden = true; // phones: hide at the blast (Abort stays usable during the countdown); tap the beacon to reopen
 }
 
 /** Shared by the site modal, the weapons panel and flight mode. */
