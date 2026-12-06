@@ -182,7 +182,6 @@ select, input[type=number] { border-radius: 0; border: 2px solid var(--ink); bac
 #fmenu #strike { display: flex; flex-direction: column; gap: 8px; }
 #fmenu #strike label, #fmenu [data-screen=xextra] label { background: #fff; align-self: stretch; border-radius: 18px; padding: 6px 14px; margin: 0; font-size: 13px; color: #111; }
 #fmenu #strike select, #fmenu [data-screen=xextra] select, #fmenu [data-screen=xextra] input { border: 1px solid #ddd; }
-#st-ship { width: 100%; min-height: 50px; }
 
 /* ---- PWA dialogs (pwa-kit pwa-ui.html, recoloured to the game) ---------------- */
   :root { --hud-green: #f07a28; --hud-cyan: #ffc060; --hud-amber: #ffaa00; --hud-red: #ff3344; --panel-bg: #13233ef5; } /* game palette: orange on navy */

@@ -5,7 +5,7 @@ import { Impact, Shot, stepShot, Weapon } from "./sim/weapons.ts";
 import { Terrain, view, WU } from "./terrain.ts";
 
 const MAX_TRAIL = 500;
-const MODEL_SCALE = 3; // drawn 3x true size so rounds read at map scale (like the ships)
+const MODEL_SCALE = 3; // drawn 3x true size so rounds read at map scale
 
 // Low-poly munitions, unit diameter, nose toward +Z (Object3D.lookAt aims +Z). LEN = length / diameter.
 type Shape = "bomb" | "rocket" | "shell" | "mortar" | "fatbomb" | "littleboy" | "fatman" | "slimnuke" | "cruise" | "ballistic";

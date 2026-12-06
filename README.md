@@ -13,19 +13,18 @@ npm run build
 
 ## Layout
 - **Top bar**: Map · Fly modes, settings (☰) and sound.
-- **Attack menu**: tap anywhere on the map, land or sea, or a red beacon, and a floating menu opens beside the spot. Pick *Explode* or *Weapon*. Explode: type (scrollable list, incl. LPG gas cylinder), quantity (− / + or slider), countdown 0 / 3 / 5 / 10 s. Weapon: munition from a scrollable list. *Extra* holds the less-used settings, ‹ goes back a screen, the red ✕ closes the menu. *Next* closes it and shows the floating Detonate / Fire button; a new tap opens the menu again.
+- **Attack menu**: tap anywhere on the map, land or sea, or a red beacon, and a floating menu opens beside the spot. Pick *Explode* or *Weapon*. Explode: type (scrollable list, incl. LPG gas cylinder), quantity (− / + or slider), countdown 0 / 3 / 5 / 10 s. Weapon: munition from a scrollable list. *Extra* holds the less-used settings, ‹ goes back a screen, the red ✕ closes the menu. *Next* closes it and shows the floating Detonate / Fire button; a new tap opens the menu again. Technical details: [docs/menus.md](docs/menus.md).
 - **Panel** with tabs Results · Settings (wind lives in Settings). On phones it is a bottom sheet (drag or tap the handle: peek / half / full) and tucks away on its own when something explodes, so the view stays clear; the summary line shows the headline numbers. On desktop it docks on the left.
 - **Floating button**: Detonate or Fire (and Abort during the countdown).
 - **Camera**: drag to orbit, pinch / wheel to zoom, two fingers / right-drag to pan, double-tap / double-click to zoom in. In flight, drag the screen to look around the aircraft, pinch to change distance, double-tap to recentre.
 
-## Weapons, ships & flight
+## Weapons & flight
 - **Weapons**: bombs (Mk 81–84, GBU-39, FAB-500, BLU-82, Grand Slam, MOAB), missiles (Hydra 70, Hellfire, Brimstone, Maverick, Harpoon, Tomahawk, Storm Shadow, Iskander, Scud), nuclear (Little Boy, Fat Man, B61-class, B83-class; blast and crater only, no fallout or radiation) and guns & mortars. Each class has its own low-poly model. Drag while a round is in flight to orbit the camera around it. Rounds fly a drag-affected ballistic path and detonate through the same blast model.
-- **Ships**: five vessels sail around the islands. Blast overpressure damages and sinks them; *Strike nearest ship* (under Extra) fires at the nearest one with target lead.
 - **✈ Fly**: arcade flight sim with an impact pipper. **Assist** (G, on by default) levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground; turn it off with the ASSIST button (touch) or in the H panel. H shows all controls and rebinding (keyboard, mouse, gamepad).
 - **Phones**: on-screen stick + THR/FIRE/WPN/CAM buttons in flight, bottom-sheet panels, long-press for a custom site, Low quality by default.
 - **Sound**: synthesized launch, whistle, engine, warning and blast sounds; mute button top-left.
 - **Quality**: Low = 80 m columns (half resolution); saved in localStorage.
-- Weapon figures are rounded public values; ship damage thresholds are rough guesses. Approximate.
+- Weapon figures are rounded public values. Approximate.
 
 ## Look
 

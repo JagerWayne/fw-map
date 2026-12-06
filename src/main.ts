@@ -9,7 +9,6 @@ import {
 import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
 import { warhead, WEAPONS } from "./sim/weapons.ts";
-import { Ships } from "./ships.ts";
 import { createShell, type Mode } from "./ui/shell.ts";
 import { HAZE, PixelPass, skyTexture } from "./gfx/pixel.ts";
 import { createSea } from "./gfx/water.ts";
@@ -74,9 +73,6 @@ const blast = new BlastPool();
 scene.add(blast.group);
 const shake = new Shake();
 const sound = new Sound();
-const ships = new Ships();
-scene.add(ships.group);
-ships.onSunk = (label) => ctx.toast(`${label} sunk (${ships.sunk}/${ships.total})`);
 
 // ---- markers --------------------------------------------------------------
 const markerRoot = new THREE.Group();
@@ -390,14 +386,13 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
   sound.boom(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
-  ships.blast(cx, cz, inp);
   shell.collapse(); // phones: keep the blast in view; the summary line shows the headline numbers
   updateHud();
 }
 
 $("reset").onclick = () => {
   clearInterval(cdTimer); setCounting(false);
-  terrain.reset(); debris.clear(); blast.clear(); shake.clear(); projectiles.clear(); ships.reset();
+  terrain.reset(); debris.clear(); blast.clear(); shake.clear(); projectiles.clear();
   detonated = false; removedCols = 0;
   updateHud();
 };
@@ -456,7 +451,7 @@ toastEl.id = "toast"; toastEl.hidden = true; document.body.appendChild(toastEl);
 let toastT = 0;
 const ctx: Ctx = {
   scene, camera, renderer, controls, terrain, sound, shake,
-  windMs, visual: () => +el.vs.value, detonateAt, selected: () => sel, nearestShip: (x, z) => ships.nearest(x, z),
+  windMs, visual: () => +el.vs.value, detonateAt, selected: () => sel,
   toast(m) { toastEl.textContent = m; toastEl.hidden = false; clearTimeout(toastT); toastT = window.setTimeout(() => (toastEl.hidden = true), 3500); },
   setVE(ve) {
     terrain.setVE(ve);
@@ -512,7 +507,7 @@ function loop() {
   else if (bomb) { const d = camera.position.distanceTo(projectiles.worldPos(bomb)); sound.whistle(Math.max(0, 1 - d / 400), 600 + 2 * Math.hypot(bomb.s.vx, bomb.s.vy, bomb.s.vz)); }
   else sound.whistle(0, 0);
   water.update(sdt, windMs()); clouds.update(sdt, windMs());
-  ships.update(sdt); debris.update(sdt); blast.update(sdt); shake.update(dt); projectiles.update(sdt);
+  debris.update(sdt); blast.update(sdt); shake.update(dt); projectiles.update(sdt);
   if (flight.active) flight.update(dt); else strike.update(dt);
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
