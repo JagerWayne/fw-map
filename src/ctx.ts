@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { MapCamera } from "./map/camera.ts";
 import type { BlastInput } from "./sim/blastPhysics.ts";
 import type { Shake, Sound } from "./fx.ts";
 import type { Terrain } from "./terrain.ts";
@@ -11,7 +11,7 @@ export interface Ctx {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
-  controls: OrbitControls;
+  controls: MapCamera;
   terrain: Terrain;
   sound: Sound;
   shake: Shake;

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { MapCamera } from "./map/camera.ts";
 import raw from "./data/factories.json";
 import heightsUrl from "./data/malta-height.bin?url";
 import townsUrl from "./data/malta-towns.bin?url";
@@ -49,10 +49,11 @@ scene.fog = new THREE.Fog(HAZE, 600, 3000); // retuned every frame from camera d
 const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 6000);
 const mid = toXZ(14.43, 35.93);
 camera.position.set(mid[0] * WU, 330, mid[1] * WU + 330);
-const controls = new OrbitControls(camera, renderer.domElement);
+const controls = new MapCamera(camera, renderer.domElement);
 controls.target.set(mid[0] * WU, 0, mid[1] * WU);
-controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistance = 3; controls.maxDistance = 1800;
-controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }; // one finger pans the map (damped), two pinch-zoom and rotate
+controls.minDistance = 3; controls.maxDistance = 1800;
+camera.lookAt(controls.target);
+if (import.meta.env.DEV) (window as unknown as { __dbg: unknown }).__dbg = { camera, controls }; // dev-only handle for console tests
 
 scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6a8a50, 1.5));
 const sun = new THREE.DirectionalLight(0xfff4dc, 2.6);
@@ -235,16 +236,15 @@ el.sk.value = localStorage.getItem("fw-map.shake") ?? "40";
 
 for (const b of document.querySelectorAll<HTMLElement>("#qty-presets [data-kg]")) b.onclick = () => { el.neqN.value = b.dataset.kg!; el.neqN.dispatchEvent(new Event("input")); };
 
-const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
-// map pills: zoom and re-centre (same eased goal as double-tap zoom)
+// map pills: zoom and re-centre. flyTo is cancelled by any touch, so it never pulls the camera back
 const home = { pos: camera.position.clone(), target: controls.target.clone() };
 const zoomBy = (k: number) => {
   const off = camera.position.clone().sub(controls.target).multiplyScalar(k);
   off.setLength(Math.min(controls.maxDistance, Math.max(controls.minDistance, off.length())));
-  goal.target.copy(controls.target); goal.pos.copy(controls.target).add(off); goal.on = true;
+  controls.flyTo(controls.target, off, 350);
 };
 $("mc-in").onclick = () => zoomBy(0.6); $("mc-out").onclick = () => zoomBy(1 / 0.6);
-$("mc-home").onclick = () => { goal.target.copy(home.target); goal.pos.copy(home.pos); goal.on = true; };
+$("mc-home").onclick = () => controls.flyTo(home.target, home.pos.clone().sub(home.target));
 // ---- floating attack menu ---------------------------------------------------
 // Opens beside the tapped spot. One screen at a time (root -> explode / weapon -> type list / extra); Back pops, red X closes.
 const fmenu = $("fmenu");
@@ -336,7 +336,7 @@ function liftTarget(y: number) {
   const b = pick(want), c = pick(y); // ground under the wanted row and under the tapped row
   if (!b || !c) return;
   const v = new THREE.Vector3((c[0] - b[0]) * WU, 0, (c[2] - b[2]) * WU); // translating the camera by this puts the tapped point where `want` was
-  goal.target.copy(controls.target).add(v); goal.pos.copy(camera.position).add(v); goal.on = true;
+  controls.flyTo(controls.target.clone().add(v), camera.position.clone().sub(controls.target));
 }
 function clearTarget() {
   if (counting) return;
@@ -485,10 +485,9 @@ function zoomTo(e: PointerEvent | MouseEvent) {
   const dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
   const p = raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
   if (!p) return;
-  goal.target.set(p[0] * WU, p[1] * WU * view.ve, p[2] * WU);
   const off = camera.position.clone().sub(controls.target).multiplyScalar(0.5);
   if (off.length() < controls.minDistance) off.setLength(controls.minDistance);
-  goal.pos.copy(goal.target).add(off); goal.on = true;
+  controls.flyTo(new THREE.Vector3(p[0] * WU, p[1] * WU * view.ve, p[2] * WU), off, 500);
 }
 renderer.domElement.addEventListener("dblclick", (e) => { if (!TOUCH && !flight.active) zoomTo(e); });
 renderer.domElement.addEventListener("pointerup", (e) => {
@@ -569,10 +568,6 @@ let frames = 0, acc = 0;
 const fpsEl = $("fps");
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (goal.on && !flight.active) {
-    controls.target.lerp(goal.target, 0.06); camera.position.lerp(goal.pos, 0.06);
-    if (camera.position.distanceTo(goal.pos) < 0.5) goal.on = false;
-  }
   if (!flight.active) controls.update();
   const sdt = flight.active && flight.paused ? 0 : dt; // pausing flight freezes the whole sim
   const bomb = projectiles.list.find((p) => p.w.kind === "bomb" && p.delay <= 0 && p.s.vy < -20);
