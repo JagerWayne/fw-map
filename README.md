@@ -34,3 +34,4 @@ Pixel-art style: the scene renders at reduced resolution, 1× to 4× chunky pixe
 ## Data
 - Factory sites: Government of Malta fireworks-factories register (data.gov.mt), via SafeZone Malta. Refresh with `npm run extract` (see `scripts/extract.mjs`).
 - Terrain: OpenStreetMap coastline (© OpenStreetMap contributors, ODbL) + AWS Terrarium elevation tiles (SRTM-derived). Rebuild with `npm run terrain`; output is committed as `src/data/malta-height.bin`.
+- Towns: OpenStreetMap residential/commercial/industrial/retail land-use areas (© OpenStreetMap contributors, ODbL). Rebuild with `npm run towns`, or `npm run towns -- export.json` with a file saved from overpass-turbo.eu; output is `src/data/malta-towns.bin`.

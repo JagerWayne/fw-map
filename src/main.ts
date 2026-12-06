@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import raw from "./data/factories.json";
 import heightsUrl from "./data/malta-height.bin?url";
+import townsUrl from "./data/malta-towns.bin?url";
 import {
   arrivalTimeS, BlastInput, BlastResult, computeBlast, EXPLOSIVES, ExplosiveId, overpressureAtGround, raycastHeightfield,
 } from "./sim/blastPhysics.ts";
@@ -57,7 +58,8 @@ sun.position.set(-300, 500, 200);
 scene.add(sun);
 
 const hbuf = await (await fetch(heightsUrl)).arrayBuffer(); // 4-byte header (cols, rows) then Int16 metres
-const terrain = new Terrain(new Int16Array(hbuf, 4));
+const tbuf = await (await fetch(townsUrl)).arrayBuffer(); // 4-byte header then 1 byte per cell, 1 = town (scripts/build-towns.mjs)
+const terrain = new Terrain(new Int16Array(hbuf, 4), new Uint8Array(tbuf, 4));
 scene.add(terrain.group);
 const water = createSea(terrain.seaDist, COLS, ROWS), sea = water.mesh;
 const clouds = new Clouds(terrain, LOW_QUALITY ? 18 : 34);

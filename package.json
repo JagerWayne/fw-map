@@ -8,7 +8,8 @@
     "preview": "vite preview",
     "test": "node src/sim/blastPhysics.test.ts && node src/sim/weapons.test.ts",
     "extract": "node scripts/extract.mjs",
-    "terrain": "node scripts/build-terrain.mjs"
+    "terrain": "node scripts/build-terrain.mjs",
+    "towns": "node scripts/build-towns.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

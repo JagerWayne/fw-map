@@ -21,7 +21,7 @@ export const toXZ = (lon: number, lat: number): [number, number] =>
   [(lon - LON0) * KLON, (LAT1 - lat) * KLAT];
 
 export interface Locality { name: string; lon: number; lat: number; r: number; x: number; z: number }
-// Approximate locality centres and urban radius (km).
+// Approximate locality centres (km radius), used to name sites; the town layout itself comes from malta-towns.bin.
 const LOC: [string, number, number, number][] = [
   ["Valletta",14.5147,35.8989,.6],["Sliema",14.5045,35.9122,.8],["St Julian's",14.488,35.9183,.8],["Birkirkara",14.4614,35.8972,1],
   ["Qormi",14.4721,35.8764,.9],["Żebbuġ",14.4417,35.8719,.8],["Mosta",14.4256,35.9092,.9],["Naxxar",14.4444,35.9139,.8],
@@ -62,7 +62,7 @@ export class Terrain {
   h0 = new Float32Array(COLS * ROWS);
   h = new Float32Array(COLS * ROWS);
   land = new Uint8Array(COLS * ROWS);
-  urban = new Uint8Array(COLS * ROWS);
+  urban = new Uint8Array(COLS * ROWS); // inside an OSM town area
   col = new Float32Array(COLS * ROWS * 3); // current colour per cell
   coast = new Uint8Array(COLS * ROWS); // land cell touching the sea
   cliff = new Uint8Array(COLS * ROWS); // steep land cell
@@ -81,13 +81,15 @@ export class Terrain {
   private m4 = new THREE.Matrix4();
   private tmp = new THREE.Color();
 
-  constructor(heights: Int16Array) {
-    this.generate(heights);
+  /** heights: Int16 metres; towns: 1 byte per cell, 1 = town; both on the 40 m grid. */
+  constructor(heights: Int16Array, towns: Uint8Array) {
+    this.generate(heights, towns);
     this.build();
   }
 
-  private generate(heights: Int16Array) {
+  private generate(heights: Int16Array, towns: Uint8Array) {
     if (heights.length !== BASE_COLS * BASE_ROWS) throw new Error("malta-height.bin does not match the 40 m grid; rerun npm run terrain");
+    if (towns.length !== BASE_COLS * BASE_ROWS) throw new Error("malta-towns.bin does not match the 40 m grid; rerun npm run towns");
     const f = CELL / BASE_CELL; // 1 or 2
     for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
       let n = 0, sum = 0, tot = 0; // a coarse cell is land when most of its source cells are; height = their mean
@@ -99,6 +101,10 @@ export class Terrain {
         if (h > 0) { n++; sum += h; }
       }
       if (n * 2 >= tot && n > 0) { const k = j * COLS + i; this.h0[k] = this.h[k] = Math.round(sum / n); this.land[k] = 1; }
+      let t = 0; // a coarse cell is town when at least half its source cells are
+      for (let dj = 0; dj < f; dj++) for (let di = 0; di < f; di++) t += towns[Math.min(BASE_ROWS - 1, j * f + dj) * BASE_COLS + Math.min(BASE_COLS - 1, i * f + di)];
+      const k = j * COLS + i;
+      if (this.land[k] && t * 2 >= f * f) this.urban[k] = 1;
     }
     // coast, cliffs, sea distance (BFS out from the land)
     const T = 18 * (CELL / BASE_CELL);
@@ -124,13 +130,6 @@ export class Terrain {
         if (this.seaDist[nk] > d + 1) { this.seaDist[nk] = d + 1; q.push(nk); }
       }
     }
-    for (const l of LOCALITIES) {
-      const i0 = Math.max(0, Math.floor((l.x - l.r) / CELL)), i1 = Math.min(COLS - 1, Math.ceil((l.x + l.r) / CELL));
-      const j0 = Math.max(0, Math.floor((l.z - l.r) / CELL)), j1 = Math.min(ROWS - 1, Math.ceil((l.z + l.r) / CELL));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        if (Math.hypot((i + 0.5) * CELL - l.x, (j + 0.5) * CELL - l.z) < l.r) this.urban[j * COLS + i] = 1;
-      }
-    }
   }
 
   private chunkOf(k: number) { return (Math.floor(k / COLS / CH)) * NCX + Math.floor((k % COLS) / CH); }
@@ -151,15 +150,15 @@ export class Terrain {
 
   /** Trees on open ground, houses in towns. One per cell at most. */
   private buildProps() {
-    // houses on a ~120 m lattice so each reads as a block at map zoom; trees clumped into small woods
-    const step = Math.max(1, Math.round(120 / CELL)), w = 0.8 * step;
+    // dense house blocks across each OSM town area, with gaps for streets; trees clumped into small woods
+    const w = 0.86;
     const tree = new THREE.BoxGeometry(0.9, 1, 0.9).translate(0, 0.5, 0), house = new THREE.BoxGeometry(w, 1, w * 0.8).translate(0, 0.5, 0);
     const wood = Math.max(1, Math.round(200 / CELL));
     for (let k = 0; k < this.land.length; k++) {
       if (!this.land[k] || this.coast[k]) continue;
       const i = k % COLS, j = (k / COLS) | 0, r = hash(k, 11);
       if (this.urban[k]) {
-        if (i % step === 0 && j % step === 0 && r < 0.8) { this.propCells[1].push(k); this.propH[k] = 8 + 12 * hash(k, 13); }
+        if (r < 0.6) { this.propCells[1].push(k); this.propH[k] = 7 + 10 * hash(k, 13); }
       } else if (!this.cliff[k] && (hash(Math.floor(i / wood), Math.floor(j / wood) + 999) > 0.86 ? r < 0.6 : r < 0.006)) {
         this.propCells[0].push(k); this.propH[k] = 10 + 6 * hash(k, 17);
       }
