@@ -11,6 +11,7 @@ const LOADOUT: [string, number][] = [["mk82", 12], ["mk81", 12], ["sdb", 8], ["m
 const MODEL_SCALE = 3; // aircraft model is drawn 3x so it reads from the chase camera
 const CAMS = ["CHASE", "COCKPIT", "WEAPON"];
 const PAD = 15000; // soft area limit around the map, m
+const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
 
 /** Flight mode: aircraft, cameras, weapon release, crash/respawn. Active only between enter() and exit(). */
 export function createFlight(ctx: Ctx, projectiles: Projectiles) {
@@ -21,8 +22,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
   const touch = input.buildTouch();
   document.body.append(help, touch);
   const TOUCH = matchMedia("(pointer: coarse)").matches;
-  const btn = document.createElement("button");
-  btn.id = "fly-btn"; btn.textContent = "✈ Fly"; document.body.appendChild(btn);
+  let onExit = () => {};
 
   let active = false, paused = false, crashed = false, crashT = 0, camMode = 0, wi = 0, cooldown = 0, side = 1, frame = 0, warnT = 0;
   let ammo: Record<string, number> = Object.fromEntries(LOADOUT);
@@ -30,7 +30,34 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
   let pipper: { x: number; y: number } | null = null, eta: number | null = null;
   const hf = (x: number, z: number) => ctx.terrain.heightAt(x, z);
   const camPos = new THREE.Vector3(), tmp = new THREE.Vector3(), lookAt = new THREE.Vector3();
-  const el = (id: string) => document.getElementById(id);
+
+  // free look: drag the open screen to orbit the camera around the aircraft, pinch to zoom, double-tap to recentre
+  const look = { yaw: 0, pitch: 0, zoom: 1, idle: 0 };
+  const ptrs = new Map<number, { x: number; y: number }>();
+  let pinch0 = 0, zoom0 = 1, lastTap = 0;
+  const canvas = ctx.renderer.domElement;
+  const spread = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!active) return;
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.setPointerCapture(e.pointerId);
+    if (ptrs.size === 2) { pinch0 = spread(); zoom0 = look.zoom; }
+    const now = performance.now();
+    if (ptrs.size === 1 && now - lastTap < 300) { look.yaw = look.pitch = 0; look.zoom = 1; }
+    lastTap = now;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (!active || !p) return;
+    if (ptrs.size === 1) {
+      look.yaw -= (e.clientX - p.x) * 0.006;
+      look.pitch = THREE.MathUtils.clamp(look.pitch + (e.clientY - p.y) * 0.006, -1.2, 1.2);
+      look.idle = 0;
+    }
+    p.x = e.clientX; p.y = e.clientY;
+    if (ptrs.size === 2 && pinch0 > 0) look.zoom = THREE.MathUtils.clamp((zoom0 * pinch0) / spread(), 0.4, 3);
+  });
+  for (const ev of ["pointerup", "pointercancel"] as const) canvas.addEventListener(ev, (e) => ptrs.delete(e.pointerId));
+  const rotQ = new THREE.Quaternion(), rotQ2 = new THREE.Quaternion();
 
   function respawn() {
     const [x, z] = toXZ(14.25, 35.83);
@@ -48,8 +75,8 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     ctx.setVE(1);
     ctx.camera.near = 0.15; ctx.camera.updateProjectionMatrix();
     input.enabled = true; hud.show(true); touch.hidden = !TOUCH;
-    for (const id of ["help", "strike", "modal", "hud"]) { const e = el(id); if (e) e.style.display = "none"; }
-    btn.textContent = "✈ Map";
+    document.body.classList.add("flying");
+    look.yaw = look.pitch = 0; look.zoom = 1;
     respawn();
     ctx.toast(TOUCH ? "Left stick steers · FIRE drops · ? for help" : "W/S pitch · A/D roll · Space fire · H for all controls");
   }
@@ -63,10 +90,10 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     ctx.camera.near = 0.5; ctx.camera.up.set(0, 1, 0); ctx.camera.updateProjectionMatrix();
     ctx.camera.position.copy(saved.pos); ctx.controls.target.copy(saved.target); ctx.controls.update();
     ac.model.visible = false;
-    for (const id of ["help", "strike", "modal", "hud"]) { const e = el(id); if (e) e.style.display = ""; }
-    btn.textContent = "✈ Fly";
+    document.body.classList.remove("flying");
+    onExit();
   }
-  btn.onclick = () => { ctx.sound.tick(); active ? exit() : enter(); };
+  document.getElementById("fly-exit")!.onclick = () => exit();
 
   function crash() {
     crashed = true; crashT = 3.5; ac.model.visible = false;
@@ -110,7 +137,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     ac.model.position.copy(ac.pos).multiplyScalar(WU); ac.model.quaternion.copy(ac.q);
     if (camMode === 1 && !crashed) { // cockpit: camera sits in the nose, aligned with the aircraft
       ctx.camera.position.copy(ac.pos).addScaledVector(f, 9).addScaledVector(u, 1.8).multiplyScalar(WU);
-      ctx.camera.quaternion.copy(ac.q);
+      ctx.camera.quaternion.copy(ac.q).multiply(rotQ.setFromAxisAngle(AXIS_Y, look.yaw)).multiply(rotQ2.setFromAxisAngle(AXIS_X, -look.pitch));
       return;
     }
     const lead = camMode === 2 ? projectiles.lead : undefined;
@@ -119,8 +146,11 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       tmp.set(lead.s.vx, lead.s.vy, lead.s.vz).normalize();
       camPos.lerp(tmp.multiplyScalar(-120 * WU).add(lookAt).add(new THREE.Vector3(0, 30 * WU, 0)), k);
     } else if (!crashed) {
-      camPos.lerp(tmp.copy(ac.pos).addScaledVector(f, -130).addScaledVector(u, 35).multiplyScalar(WU), k);
-      lookAt.copy(ac.pos).addScaledVector(f, 120).multiplyScalar(WU);
+      const off = tmp.copy(f).multiplyScalar(-130).addScaledVector(u, 35).multiplyScalar(look.zoom)
+        .applyAxisAngle(ac.right, look.pitch).applyAxisAngle(u, look.yaw);
+      camPos.lerp(off.add(ac.pos).multiplyScalar(WU), k);
+      const ahead = 120 * Math.max(0, Math.cos(look.yaw)) * Math.max(0, Math.cos(look.pitch)); // looking around: aim at the aircraft
+      lookAt.copy(ac.pos).addScaledVector(f, ahead).multiplyScalar(WU);
       ctx.camera.up.lerp(u, 1 - Math.exp(-4 * dt)).normalize(); // frame-rate independent horizon follow
     }
     ctx.camera.position.copy(camPos);
@@ -139,6 +169,10 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
 
   return {
     get active() { return active; },
+    get assist() { return input.assist; },
+    toggleAssist() { input.toggleAssist(); },
+    showHelp() { help.hidden = false; },
+    set onExit(f: () => void) { onExit = f; },
     get paused() { return paused; },
     enter, exit,
     update(dt: number) {
@@ -165,6 +199,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       }
       ctx.sound.engine(ac.throttle, !paused && !crashed);
       if (!paused && !crashed && (ac.stalled || (ac.pos.y - hf(ac.pos.x, ac.pos.z) < 150 && ac.forward.y < -0.05)) && (warnT -= dt) <= 0) { ctx.sound.tick(true); warnT = 0.5; }
+      if (!ptrs.size && (look.idle += dt) > 1.5) { const e = Math.exp(-2 * dt); look.yaw *= e; look.pitch *= e; } // drift back behind the tail
       updateCamera(dt);
       if (frame++ % 2 === 0 && !crashed) updatePipper();
       const [wid] = LOADOUT[wi], gh = hf(ac.pos.x, ac.pos.z);

@@ -8,6 +8,7 @@ import {
 import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
 import { Ships } from "./ships.ts";
+import { createShell, type Mode } from "./ui/shell.ts";
 import { createStrike } from "./strike.ts";
 import type { Ctx, Site } from "./ctx.ts";
 import { Debris, MAX_DEBRIS } from "./debris.ts";
@@ -16,6 +17,8 @@ import { CELL, COLS, LAT0, LAT1, LOCALITIES, LON0, LON1, LOW_QUALITY, nearestLoc
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const TOUCH = matchMedia("(pointer: coarse)").matches;
+const shell = createShell();
+let mode: Mode = "map";
 
 // ---- data -----------------------------------------------------------------
 const sites: Site[] = (raw as { id: string; name: string; locality?: string; lat: number; lon: number }[])
@@ -136,11 +139,17 @@ const fmt = (n: number, d = 0) => n.toLocaleString(undefined, { maximumFractionD
 function updateHud() {
   const body = $("hud-body");
   const f = hudFocus ?? (sel ? { site: sel, inp: input() } : null);
-  if (!f) { body.innerHTML = "<p>Select a factory beacon to preview blast metrics.</p>"; return; }
+  if (!f) {
+    body.innerHTML = "<p>Pick a site (tap a red beacon) or fire a weapon to see blast metrics.</p>";
+    shell.peek(mode === "strike" ? `Strike: tap the map to fire · ${strike.weaponLabel}` : TOUCH ? "Tap a red beacon to pick a site" : "Click a red beacon to pick a site");
+    return;
+  }
   const s = f.site, inp = f.inp;
   ringSite = s;
   result = computeBlast(inp);
   const r = result, c = r.crater;
+  const outer = r.rings.reduce((x, y) => (y.psi < x.psi ? y : x));
+  shell.peek(`${detonated ? "💥 " : ""}${s.name} · ${fmt(inp.neqKg)} kg · ${outer.psi} psi to ${fmt(outer.radiusM)} m`);
   const rows = r.rings.map((x, k) =>
     `<tr><td><label><input type="checkbox" data-ring="${k}" ${ringVisible[k] ? "checked" : ""}><span class="sw" style="background:#${x.color.toString(16).padStart(6, "0")}"></span>${x.psi} psi</label></td>
      <td>${fmt(x.radiusM)}</td><td>${fmt(x.arrivalS, 1)}</td><td>${fmt(x.windKmh)}</td><td>${fmt(x.splDb)}</td><td>${fmt(x.thermalKJm2, 1)}</td></tr>`).join("");
@@ -172,8 +181,6 @@ $("hud-body").addEventListener("change", (e) => {
   ringVisible[k] = t.checked;
   ringGroup.children.forEach((m) => { if (m.userData.k === k) m.visible = t.checked; });
 });
-const hudLabel = () => ($("hud-t").textContent = $("hud").classList.contains("collapsed") ? "+" : "–");
-$("hud-t").onclick = () => { $("hud").classList.toggle("collapsed"); hudLabel(); };
 
 // ---- modal ----------------------------------------------------------------
 const sync = () => {
@@ -197,7 +204,9 @@ const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false 
 function select(s: Site) {
   if (counting) return;
   sel = s; hudFocus = null;
-  $("modal").hidden = false;
+  shell.open("target");
+  if (mode !== "map") setMode("map");
+  updateAction();
   $("m-name").textContent = s.name;
   $("m-meta").textContent = `${s.locality} · ${s.lat.toFixed(5)}°N, ${s.lon.toFixed(5)}°E`;
   sync();
@@ -206,14 +215,23 @@ function select(s: Site) {
   goal.pos.set(s.x * WU, gy + 38, s.z * WU + 52);
   goal.on = true;
 }
-$("m-close").onclick = () => { if (!counting) { $("modal").hidden = true; sel = null; hudFocus = null; ringGroup.clear(); updateHud(); } };
+$("m-close").onclick = () => {
+  if (counting) return;
+  sel = null; hudFocus = null; ringGroup.clear();
+  $("m-name").textContent = "No site selected"; $("m-meta").textContent = "Tap a red beacon. Long-press (or Shift+click) the map for a custom site.";
+  updateHud(); updateAction();
+};
+/** The floating action button: Detonate when a site is picked in Map mode, Abort during the countdown. */
+function updateAction() {
+  $("go").hidden = counting || !sel || mode !== "map";
+  $("abort").hidden = !counting;
+}
 
 // ---- detonation -----------------------------------------------------------
 function setCounting(on: boolean) {
   counting = on;
-  $<HTMLButtonElement>("go").disabled = on;
-  $("abort").hidden = !on;
   $("count").hidden = !on;
+  updateAction();
 }
 $("go").onclick = () => {
   if (!sel || counting) return;
@@ -221,6 +239,7 @@ $("go").onclick = () => {
   sound.tick(); // unlocks audio inside a user gesture
   if (n === 0) return explode();
   setCounting(true);
+  shell.collapse(); // phones: clear the view for the countdown (Abort is the floating button)
   $("count").textContent = String(n);
   cdTimer = window.setInterval(() => {
     n--;
@@ -234,7 +253,6 @@ $("abort").onclick = () => { clearInterval(cdTimer); setCounting(false); };
 
 function explode() {
   if (sel) detonateAt(sel.x, sel.z, input(), null);
-  if (TOUCH) $("modal").hidden = true; // phones: hide at the blast (Abort stays usable during the countdown); tap the beacon to reopen
 }
 
 /** Shared by the site modal, the weapons panel and flight mode. */
@@ -270,6 +288,7 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
   sound.boom(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
   ships.blast(cx, cz, inp);
+  shell.collapse(); // phones: keep the blast in view; the summary line shows the headline numbers
   updateHud();
 }
 
@@ -290,8 +309,25 @@ function setRay(e: PointerEvent | MouseEvent) {
 }
 const hitSite = () => ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined;
 renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+let lastTap = { t: 0, x: 0, y: 0 };
+/** Fly the orbit camera toward the terrain under (x, y), halving the distance. */
+function zoomTo(e: PointerEvent | MouseEvent) {
+  setRay(e);
+  const o = ray.ray.origin, d = ray.ray.direction;
+  const dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
+  const p = raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
+  if (!p) return;
+  goal.target.set(p[0] * WU, p[1] * WU * view.ve, p[2] * WU);
+  const off = camera.position.clone().sub(controls.target).multiplyScalar(0.5);
+  if (off.length() < controls.minDistance) off.setLength(controls.minDistance);
+  goal.pos.copy(goal.target).add(off); goal.on = true;
+}
+renderer.domElement.addEventListener("dblclick", (e) => { if (!TOUCH && !flight.active && !strike.armed) zoomTo(e); });
 renderer.domElement.addEventListener("pointerup", (e) => {
   if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > (TOUCH ? 12 : 5) || e.button !== 0 || strike.armed || flight.active) return;
+  const now = performance.now();
+  if (TOUCH && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap.t = 0; return zoomTo(e); }
+  lastTap = { t: now, x: e.clientX, y: e.clientY };
   setRay(e);
   const s = hitSite();
   if (s) return select(s);
@@ -352,7 +388,7 @@ qBtn.textContent = "Quality: " + (LOW_QUALITY ? "Low (80 m)" : "High (40 m)");
 qBtn.onclick = () => { localStorage.setItem("fw-map.lowq", LOW_QUALITY ? "0" : "1"); location.reload(); };
 resize();
 const mBtn = $("mute");
-const showMute = () => (mBtn.textContent = sound.muted ? "🔇 Sound off" : "🔊 Sound on");
+const showMute = () => (mBtn.textContent = sound.muted ? "🔇" : "🔊");
 showMute();
 mBtn.onclick = () => { sound.unlock(); sound.setMuted(!sound.muted); showMute(); };
 addEventListener("pointerdown", () => sound.unlock(), { once: true });
@@ -384,10 +420,30 @@ function loop() {
   if (acc >= 0.5) { fpsEl.textContent = `${Math.round(frames / acc)} fps`; frames = 0; acc = 0; }
   requestAnimationFrame(loop);
 }
-if (TOUCH) { $("hud").classList.add("collapsed"); hudLabel(); $("help").textContent = "Drag: orbit · Pinch: zoom · Two fingers: pan · Tap a beacon · Long-press: custom site"; }
+$("help").textContent = TOUCH
+  ? "Map: drag to orbit · pinch to zoom · two fingers to pan · double-tap to zoom in · tap a beacon · long-press for a custom site. Flight: left stick steers, drag the screen to look around, pinch to zoom, double-tap to recentre."
+  : "Map: drag to orbit · right-drag to pan · wheel to zoom · double-click to zoom in · click a beacon · Shift+click for a custom site. Flight: H for keys, drag to look around.";
+
+// ---- modes --------------------------------------------------------------------
+function setMode(m: Mode) {
+  if (m === mode && m !== "map") return;
+  if (m === "fly") { strike.setArmed(false); mode = m; shell.setMode(m); updateAction(); flight.enter(); return; }
+  if (flight.active) flight.exit();
+  mode = m; shell.setMode(m);
+  strike.setArmed(m === "strike");
+  if (m === "strike") shell.open("weapon");
+  updateAction(); updateHud();
+}
+shell.onMode = (m) => { sound.unlock(); sound.tick(); setMode(m); };
+flight.onExit = () => { mode = "map"; shell.setMode("map"); updateAction(); };
+strike.onArmed = (a) => { if (!a && mode === "strike") setMode("map"); };
+const aBtn = $("assist-btn"), showAssist = () => (aBtn.textContent = `Flight assist: ${flight.assist ? "ON" : "OFF"}`);
+showAssist();
+aBtn.onclick = () => { flight.toggleAssist(); showAssist(); };
+$("keys-btn").onclick = () => flight.showHelp();
 if (!localStorage.getItem("fw-map.seen")) {
   localStorage.setItem("fw-map.seen", "1");
-  setTimeout(() => ctx.toast(TOUCH ? "Tap a red beacon to set a charge · Weapons panel bottom-left · ✈ Fly to pilot" : "Click a red beacon to set a charge · Weapons panel bottom-left · ✈ Fly to pilot"), 800);
+  setTimeout(() => ctx.toast(TOUCH ? "Tap a red beacon to set a charge · Strike to fire weapons · Fly to pilot" : "Click a red beacon to set a charge · Strike to fire weapons · Fly to pilot"), 800);
 }
 sync();
 updateHud();

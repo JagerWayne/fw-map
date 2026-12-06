@@ -74,6 +74,10 @@ export class Input {
   }
 
   isHeld(a: Action) { return (a === "fire" && this.touch.fire) || this.bindings[a].some((c) => this.held.has(c)); }
+  toggleAssist() {
+    this.assist = !this.assist; localStorage.setItem("fw-map.assist", this.assist ? "1" : "0");
+    this.onChange?.(); this.assistBtn?.classList.toggle("on", this.assist);
+  }
   /** Queue a one-shot action (on-screen buttons). */
   tap(a: Action) { if (this.enabled) this.edge.add(a); }
   /** True once per press (keyboard or gamepad button). */
@@ -107,7 +111,7 @@ export class Input {
     if (this.mouseOn) { roll += dead(this.mouse.x, 0.06); pitch += dead(this.mouse.y, 0.06); }
     if (this.pressed("mouse")) { this.mouseOn = !this.mouseOn; }
     if (this.pressed("invert")) this.invert = !this.invert;
-    if (this.pressed("assist")) { this.assist = !this.assist; localStorage.setItem("fw-map.assist", this.assist ? "1" : "0"); this.onChange?.(); this.assistBtn?.classList.toggle("on", this.assist); }
+    if (this.pressed("assist")) this.toggleAssist();
     const clamp = (v: number) => Math.max(-1, Math.min(1, v));
     this.sm.pitch = ramp(this.sm.pitch, clamp(pitch) * (this.invert ? -1 : 1));
     this.sm.roll = ramp(this.sm.roll, clamp(roll));

@@ -11,7 +11,12 @@ npm test         # physics self-checks
 npm run build
 ```
 
-Shift+click the terrain to place a custom site.
+## Layout
+- **Top bar**: Map · Strike · Fly modes, settings (☰) and sound.
+- **Panel** with tabs Target · Weapon · Results · Settings. On phones it is a bottom sheet (drag or tap the handle: peek / half / full) and tucks away on its own when something explodes, so the view stays clear; the summary line shows the headline numbers. On desktop it docks on the left.
+- **Floating button**: Detonate (and Abort during the countdown).
+- **Camera**: drag to orbit, pinch / wheel to zoom, two fingers / right-drag to pan, double-tap / double-click to zoom in. In flight, drag the screen to look around the aircraft, pinch to change distance, double-tap to recentre.
+- Long-press (touch) or Shift+click places a custom site. In Strike mode a tap fires the selected weapon.
 
 ## Weapons, ships & flight
 - **Weapons panel** (bottom-left): guns & mortars (81/120 mm mortar, 105/155 mm, 127 mm naval), rockets & missiles (Hydra 70, Hellfire, Maverick) and bombs (Mk 81–84, GBU-39, Grand Slam, MOAB). Press *Aim & fire* and tap the map. Rounds fly a drag-affected ballistic path and detonate through the same blast model.

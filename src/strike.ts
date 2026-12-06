@@ -11,9 +11,7 @@ const rad = (d: number) => (d * Math.PI) / 180;
 export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   const root = document.createElement("section");
   root.id = "strike";
-  root.className = "collapsed";
   root.innerHTML = `
-    <header><h3>Weapons</h3><button id="st-t" title="Expand">+</button></header>
     <div id="st-body">
       <label>Weapon <select id="st-w">${(["shell", "rocket", "bomb"] as const).map((k) => `<optgroup label="${{ shell: "Guns & mortars", rocket: "Rockets & missiles", bomb: "Bombs" }[k]}">${WEAPONS.filter((w) => w.kind === k).map((w) => `<option value="${w.id}">${w.label} · ${w.explosiveKg} kg</option>`).join("")}</optgroup>`).join("")}</select></label>
       <small id="st-note"></small>
@@ -33,12 +31,14 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
       <label>Time <select id="st-ts"><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
         <input id="st-fol" type="checkbox" checked> follow shot</label>
       </details>
-      <div class="row"><button id="st-arm">Aim &amp; fire</button><button id="st-site">Strike selected site</button><button id="st-ship">Strike ship</button></div>
-      <small id="st-msg">Pick a weapon, press Aim &amp; fire, then tap the map.</small>
+      <div class="row"><button id="st-site">Strike selected site</button><button id="st-ship">Strike nearest ship</button></div>
+      <small id="st-msg">In Strike mode, tap the map to fire. Drag still moves the camera.</small>
     </div>`;
-  document.body.appendChild(root);
+  document.getElementById("tab-weapon")!.appendChild(root);
+  const TOUCH = matchMedia("(pointer: coarse)").matches;
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
   let armed = false;
+  let onArmed: (a: boolean) => void = () => {};
 
   const w = () => weaponById($<HTMLSelectElement>("st-w").value);
   const refresh = () => {
@@ -54,11 +54,9 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   refresh();
   const say = (m: string) => { $("st-msg").textContent = m; };
   const setArmed = (a: boolean) => {
-    armed = a; $("st-arm").textContent = a ? "Armed: click terrain" : "Aim & fire";
+    if (armed !== a) { armed = a; onArmed(a); }
     ctx.renderer.domElement.style.cursor = a ? "crosshair" : "";
   };
-  $("st-t").onclick = () => { root.classList.toggle("collapsed"); $("st-t").textContent = root.classList.contains("collapsed") ? "+" : "–"; };
-  $("st-arm").onclick = () => { ctx.sound.tick(); setArmed(!armed); if (armed) say("Click the terrain to strike. Esc disarms."); };
   $("st-site").onclick = () => { const s = ctx.selected(); if (!s) return say("Select a factory beacon first."); ctx.sound.tick(); strikeAt(s.x, s.z); };
   $("st-ship").onclick = () => {
     const t = ctx.controls.target, s = ctx.nearestShip(t.x / WU, t.z / WU);
@@ -108,7 +106,7 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   let down = { x: 0, y: 0 };
   canvas.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
   canvas.addEventListener("pointerup", (e) => {
-    if (!armed || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+    if (!armed || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > (TOUCH ? 12 : 5)) return;
     ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
     ray.setFromCamera(ndc, ctx.camera);
     const o = ray.ray.origin, d = ray.ray.direction, dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
@@ -121,6 +119,9 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   const UP = new THREE.Vector3(0, 1, 0), UP_OFF = new THREE.Vector3(0, 0.6, 0);
   return {
     get armed() { return armed; },
+    setArmed,
+    set onArmed(f: (a: boolean) => void) { onArmed = f; },
+    get weaponLabel() { return w().label; },
     /** Follow camera: trails the newest round until it lands. */
     update(dt: number) {
       const p = projectiles.lead;
