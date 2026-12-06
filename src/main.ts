@@ -17,6 +17,7 @@ import { Clouds } from "./gfx/clouds.ts";
 import { createStrike, GROUPS, size } from "./strike.ts";
 import type { Ctx, Site } from "./ctx.ts";
 import { Debris, MAX_DEBRIS } from "./debris.ts";
+import { Effects } from "./effects.ts";
 import { createFlight } from "./flight/flight.ts";
 import { CELL, COLS, LAT0, LAT1, LOCALITIES, LON0, LON1, LOW_QUALITY, nearestLocality, ROWS, Terrain, toXZ, view, WU } from "./terrain.ts";
 
@@ -74,6 +75,9 @@ const debris = new Debris(terrain);
 scene.add(debris.mesh);
 const blast = new BlastPool();
 scene.add(blast.group);
+const effects = new Effects(terrain);
+scene.add(effects.group);
+debris.onLand = (x, y, z, water) => effects.puff(x, y, z, water);
 const shake = new Shake();
 const sound = new Sound();
 
@@ -384,6 +388,11 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   const samples: [number, number][] = [];
   for (let k = 0; k <= 40; k++) { const r = (rMax * k) / 40; samples.push([r, arrivalTimeS(inp, r)]); }
   blast.start(origin, samples, res.fireballM, visual, [wx, wz]);
+  // extra physics: far-field debris, shock ring + halo, glints, fires, splash, and the clouds getting blown away
+  debris.launchField(cx, cz, res.tntKg, Math.min(LOW_QUALITY ? 500 : 1400, Math.round(150 + w13 * 30)));
+  effects.start({ x: cx, y: terrain.heightAt(cx, cz) + inp.burstHeightM, z: cz, arrival: samples, tntKg: res.tntKg, fireballM: res.fireballM, visual,
+    windMs: [wx, wz], sea: !terrain.isLand(cx, cz), ringRadiusM: res.rings.map((r) => r.radiusM) });
+  clouds.disturb({ x: cx, y: terrain.heightAt(cx, cz) + inp.burstHeightM, z: cz, arrival: samples, psAt: (d) => overpressureAtGround(inp, d) });
 
   // camera shake + flash scaled by overpressure at the camera
   const cm = new THREE.Vector3(camera.position.x / WU - cx, camera.position.y / (WU * view.ve), camera.position.z / WU - cz);
@@ -396,13 +405,15 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
   sound.boom(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
+  sound.crack(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
+  shake.add(dCam / 3000, Math.min(0.12, 0.03 * Math.max(0, res.seismicMl - 1)) * sk, 2, 3 + res.seismicMl); // seismic sway: slow, long, arrives with the P-wave
   shell.collapse(); // phones: keep the blast in view; the summary line shows the headline numbers
   updateHud();
 }
 
 $("reset").onclick = () => {
   clearInterval(cdTimer); setCounting(false);
-  terrain.reset(); debris.clear(); blast.clear(); shake.clear(); projectiles.clear();
+  terrain.reset(); debris.clear(); blast.clear(); effects.clear(); shake.clear(); projectiles.clear();
   detonated = false; removedCols = 0;
   updateHud();
 };
@@ -531,7 +542,7 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight);
   pixel.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  blast.setViewport(pixel.height, camera.fov); // smoke point sizes are in render-target pixels
+  blast.setViewport(pixel.height, camera.fov); effects.setViewport(pixel.height, camera.fov); // smoke point sizes are in render-target pixels
 }
 addEventListener("resize", resize);
 // quality: Low = 80 m voxel columns (see terrain.ts). The grid is fixed at load, so toggling reloads the page.
@@ -557,7 +568,7 @@ function loop() {
   else if (bomb) { const d = camera.position.distanceTo(projectiles.worldPos(bomb)); sound.whistle(Math.max(0, 1 - d / 400), 600 + 2 * Math.hypot(bomb.s.vx, bomb.s.vy, bomb.s.vz)); }
   else sound.whistle(0, 0);
   water.update(sdt, windMs()); clouds.update(sdt, windMs());
-  debris.update(sdt); blast.update(sdt); shake.update(dt); projectiles.update(sdt);
+  debris.update(sdt); blast.update(sdt); effects.update(sdt); shake.update(dt); projectiles.update(sdt);
   if (flight.active) flight.update(dt); else strike.update(dt);
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));

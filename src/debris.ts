@@ -19,6 +19,7 @@ export class Debris {
   private s = new THREE.Vector3();
   private p = new THREE.Vector3();
   wind = { x: 0, z: 0 }; // m/s
+  onLand: (x: number, y: number, z: number, water: boolean) => void = () => {};
 
   constructor(private terrain: Terrain) {
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), toon(), MAX_DEBRIS);
@@ -53,6 +54,22 @@ export class Debris {
     this.mesh.instanceColor!.needsUpdate = true;
   }
 
+  /** Far-field debris: pieces thrown on ballistic arcs out to hundreds of metres (range grows with yield), landing everywhere around the blast. */
+  launchField(cx: number, cz: number, tntKg: number, count: number) {
+    const rMax = Math.min(6000, Math.max(80, 40 * Math.pow(tntKg, 0.4))), rMin = Math.min(20, rMax / 3), gh = this.terrain.heightAt(cx, cz);
+    const palette = [new THREE.Color(0x6b5a45), new THREE.Color(0x8a8a86), new THREE.Color(0xb8a88a), new THREE.Color(0x4a4a48)];
+    for (let n = 0; n < count; n++) {
+      const id = this.head; this.head = (this.head + 1) % MAX_DEBRIS;
+      const range = rMin * Math.pow(rMax / rMin, Math.random()), el = 0.5 + Math.random() * 0.7, a = Math.random() * Math.PI * 2;
+      const sp = Math.sqrt((range * G) / Math.sin(2 * el)), hs = Math.cos(el) * sp;
+      this.pos.set([cx, gh + 3, cz], id * 3);
+      this.vel.set([Math.cos(a) * hs, Math.sin(el) * sp, Math.sin(a) * hs], id * 3);
+      this.st[id] = S.Flying; this.t[id] = 0;
+      this.mesh.setColorAt(id, palette[(Math.random() * palette.length) | 0]);
+    }
+    this.mesh.instanceColor!.needsUpdate = true;
+  }
+
   update(dt: number) {
     let any = false;
     for (let i = 0; i < MAX_DEBRIS; i++) {
@@ -73,9 +90,10 @@ export class Debris {
       this.pos[k] += this.vel[k] * dt; this.pos[k + 1] += this.vel[k + 1] * dt; this.pos[k + 2] += this.vel[k + 2] * dt;
       const gh = this.terrain.heightAt(this.pos[k], this.pos[k + 2]);
       if (this.pos[k + 1] <= gh) {
-        if (!this.terrain.isLand(this.pos[k], this.pos[k + 2]) || gh < 0.5) { this.pos[k + 1] = 0; this.st[i] = S.Sunk; this.t[i] = 0; } // splash
+        if (!this.terrain.isLand(this.pos[k], this.pos[k + 2]) || gh < 0.5) { this.pos[k + 1] = 0; this.st[i] = S.Sunk; this.t[i] = 0; if (Math.random() < 0.15) this.onLand(this.pos[k], 0, this.pos[k + 2], true); } // splash
         else {
           this.pos[k + 1] = gh;
+          if (this.vel[k + 1] < -8 && Math.random() < 0.12) this.onLand(this.pos[k], gh, this.pos[k + 2], false); // dust where a piece hits hard
           this.vel[k + 1] = -this.vel[k + 1] * 0.3; this.vel[k] *= 0.6; this.vel[k + 2] *= 0.6;
           if (Math.hypot(this.vel[k], this.vel[k + 1], this.vel[k + 2]) < 3) { this.vel.fill(0, k, k + 3); this.st[i] = S.Settled; }
         }

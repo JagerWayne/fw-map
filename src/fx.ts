@@ -238,6 +238,13 @@ export class Sound {
     src.connect(f).connect(g).connect(c.destination); src.start();
     return { f, g };
   }
+  /** The sharp N-wave crack of the shock front arriving, on top of the low boom. */
+  crack(power: number, delayS: number) {
+    if (this.muted) return;
+    const c = this.ac(), s = this.noise(0.5, 0.06), f = c.createBiquadFilter(), g = c.createGain();
+    f.type = "highpass"; f.frequency.value = 900; g.gain.value = 0.15 + 0.6 * power;
+    s.connect(f).connect(g).connect(c.destination); s.start(c.currentTime + delayS);
+  }
   boom(power: number, delayS: number) {
     if (this.muted) return;
     const c = this.ac(), s = this.noise(4, 0.9), f = c.createBiquadFilter(), g = c.createGain();

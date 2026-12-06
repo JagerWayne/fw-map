@@ -4,20 +4,24 @@ import { CELL, COLS, ROWS, view, WU, type Terrain } from "../terrain.ts";
 const DRIFT = 4; // clouds move 4x the wind speed so the drift is visible
 const SUN = new THREE.Vector2(300 / 500, -200 / 500); // shadow shift per metre of altitude, from the sun direction in main.ts
 
-interface Cloud { x: number; z: number; alt: number; puffs: { dx: number; dz: number; dy: number; r: number }[]; extent: number }
+interface Puff { dx: number; dz: number; dy: number; r: number; vx: number; vy: number; vz: number; fade: number; kill: number; hit: number[] }
+interface Cloud { x: number; z: number; alt: number; puffs: Puff[]; extent: number }
+/** A blast the clouds react to: shock front samples [ground radius m, s], and overpressure (Pa) at a 3-D distance. */
+export interface CloudBlast { x: number; y: number; z: number; arrival: [number, number][]; psAt: (d: number) => number }
+const C0 = 340, P0 = 101325;
 
 const VERT = `
-attribute float seed; varying vec3 vC; varying vec3 vW; varying float vR; varying float vSeed;
+attribute float seed; attribute float fade; varying vec3 vC; varying vec3 vW; varying float vR; varying float vSeed; varying float vF;
 void main() { // camera-facing quad around each puff; the fragment shader marches the volume inside it
   vec4 c = modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.);
   float r = length(instanceMatrix[0].xyz);
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 w = c.xyz + (right * position.x + up * position.y) * r;
-  vC = c.xyz; vW = w; vR = r; vSeed = seed;
+  vC = c.xyz; vW = w; vR = r; vSeed = seed; vF = fade;
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.);
 }`;
 const FRAG = `
-uniform vec3 uSun; varying vec3 vC; varying vec3 vW; varying float vR; varying float vSeed;
+uniform vec3 uSun; varying vec3 vC; varying vec3 vW; varying float vR; varying float vSeed; varying float vF;
 float h(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
   return mix(mix(mix(h(i), h(i + vec3(1, 0, 0)), f.x), mix(h(i + vec3(0, 1, 0)), h(i + vec3(1, 1, 0)), f.x), f.y),
@@ -29,8 +33,9 @@ float dens(vec3 q) { // q in the puff's unit sphere, flattened a little
   return clamp((d * 1.3 + n - .55) * 2.5, 0., 1.);
 }
 void main() {
+  if (vF < .02) discard;
   vec3 rd = normalize(vW - cameraPosition), oc = cameraPosition - vC;
-  float R = vR * .95, b = dot(oc, rd), disc = b * b - (dot(oc, oc) - R * R);
+  float R = vR * (.35 + .6 * vF), b = dot(oc, rd), disc = b * b - (dot(oc, oc) - R * R);
   if (disc <= 0.) discard;
   float sq = sqrt(disc), t0 = max(-b - sq, 0.), t1 = -b + sq;
   if (t1 <= 0.) discard;
@@ -45,7 +50,7 @@ void main() {
     }
   }
   if (T > .99) discard;
-  gl_FragColor = vec4(col, 1. - T); // premultiplied
+  gl_FragColor = vec4(col, 1. - T) * vF; // premultiplied, faded while dissipating
 }`;
 
 /** Volumetric clouds at 600-1100 m: each puff is a raymarched density volume (noise, self-shadowed toward the sun), with soft shadows on the land and sea; they drift with the wind and wrap. */
@@ -55,6 +60,9 @@ export class Clouds {
   private puffs: THREE.InstancedMesh;
   private shadows: THREE.InstancedMesh;
   private m4 = new THREE.Matrix4();
+  private fadeAttr!: THREE.InstancedBufferAttribute;
+  private blasts: { b: CloudBlast; t0: number }[] = [];
+  private now = 0;
   private W = COLS * CELL; private H = ROWS * CELL;
 
   constructor(private terrain: Terrain, count: number) {
@@ -65,13 +73,14 @@ export class Clouds {
       let extent = 0;
       for (let p = 0; p < k; p++) {
         const r = 150 + rnd() * 160, a = rnd() * Math.PI * 2, d = p === 0 ? 0 : 120 + rnd() * 260;
-        puffs.push({ dx: Math.cos(a) * d, dz: Math.sin(a) * d * 0.7, dy: rnd() * 80, r });
+        puffs.push({ dx: Math.cos(a) * d, dz: Math.sin(a) * d * 0.7, dy: rnd() * 80, r, vx: 0, vy: 0, vz: 0, fade: 1, kill: 0, hit: [] });
         extent = Math.max(extent, d + r);
       }
       this.list.push({ x: (rnd() * 1.2 - 0.1) * this.W, z: (rnd() * 1.2 - 0.1) * this.H, alt: 600 + rnd() * 500, puffs, extent });
       n += k;
     }
     const geo = new THREE.PlaneGeometry(2.4, 2.4);
+    this.fadeAttr = new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1); this.fadeAttr.setUsage(THREE.DynamicDrawUsage); geo.setAttribute("fade", this.fadeAttr);
     geo.setAttribute("seed", new THREE.InstancedBufferAttribute(Float32Array.from({ length: n }, () => rnd() * 50), 1));
     this.puffs = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms: { uSun: { value: new THREE.Vector3(-0.6, 0.8, 0.4).normalize() } },
@@ -100,7 +109,38 @@ export class Clouds {
     this.puffs.instanceMatrix.needsUpdate = true; this.shadows.instanceMatrix.needsUpdate = true;
   }
 
+  /** A blast passing through the cloud layer: each puff is shoved by the post-shock wind and fades in proportion to the overpressure that hits it. */
+  disturb(b: CloudBlast) { this.blasts.push({ b, t0: this.now }); }
+  private frontR(b: CloudBlast, age: number) {
+    const a = b.arrival;
+    if (age >= a[a.length - 1][1]) return a[a.length - 1][0];
+    for (let i = 1; i < a.length; i++) if (age <= a[i][1]) { const f = (age - a[i - 1][1]) / (a[i][1] - a[i - 1][1] || 1); return a[i - 1][0] + f * (a[i][0] - a[i - 1][0]); }
+    return 0;
+  }
+  private react(dt: number) {
+    this.now += dt;
+    this.blasts = this.blasts.filter((e) => this.now - e.t0 < 40);
+    let id = 0;
+    for (const c of this.list) for (const f of c.puffs) {
+      for (const e of this.blasts) {
+        const wx = c.x + f.dx, wz = c.z + f.dz, wy = c.alt + f.dy, dx = wx - e.b.x, dz = wz - e.b.z, dy = wy - e.b.y, d = Math.max(1, Math.hypot(dx, dy, dz));
+        if (f.hit.includes(e.t0) || this.frontR(e.b, this.now - e.t0) < Math.hypot(dx, dz)) continue;
+        f.hit.push(e.t0); // the front just reached this puff
+        const ps = e.b.psAt(d), q = (5 * ps) / (7 * P0), u = (q * C0) / Math.sqrt(1 + 6 * q) * 0.8; // wind behind the shock, m/s
+        f.vx += (dx / d) * u; f.vy += (dy / d) * u * 0.7; f.vz += (dz / d) * u;
+        f.kill = Math.max(f.kill, ps / 12000); // >12 kPa vaporises it, weaker shocks only thin it
+      }
+      const drag = Math.exp(-0.45 * dt);
+      f.vx *= drag; f.vy *= drag; f.vz *= drag; f.dx += f.vx * dt; f.dz += f.vz * dt; f.dy += f.vy * dt;
+      f.fade = Math.min(1, Math.max(0, f.fade - Math.min(1, f.kill) * 0.9 * dt + (f.kill < 0.05 ? dt / 50 : 0))); // dissipates, then slowly re-forms
+      f.kill *= Math.exp(-dt / 5);
+      this.fadeAttr.setX(id++, f.fade);
+    }
+    this.fadeAttr.needsUpdate = true;
+  }
+
   update(dt: number, windMs: [number, number]) {
+    this.react(dt);
     const pad = 0.1;
     for (const c of this.list) {
       c.x += windMs[0] * DRIFT * dt; c.z += windMs[1] * DRIFT * dt;
