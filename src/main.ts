@@ -280,37 +280,19 @@ function backScreen() {
   showScreen(stack[stack.length - 1]);
 }
 /** Open the menu on its current screen; phones keep the panel at its one-line peek while it is up. */
-function openMenu() { shell.collapse(); showScreen(stack[stack.length - 1]); updateChip(); }
-/** Collapsed menu: a chip beside the reticle (Target · quantity, Edit, ✕). */
-function updateChip() {
-  const chip = $("tchip");
-  chip.hidden = !sel || !fmenu.hidden || mode !== "map";
-  if (chip.hidden) return;
-  $("tc-text").textContent = `Target · ${act === "weapon" ? strike.weaponLabel : act === "explode" ? fmt(input().neqKg) + " kg" : sel!.name}`;
-}
+function openMenu() { shell.collapse(); showScreen(stack[stack.length - 1]); }
 const chipPos = new THREE.Vector3();
-function placeChip() { // follows the reticle each frame
-  const chip = $("tchip");
-  if (chip.hidden || !sel) return;
-  chipPos.set(sel.x * WU, terrain.heightAt(sel.x, sel.z) * WU * view.ve, sel.z * WU).project(camera);
-  const w = chip.offsetWidth, h = chip.offsetHeight, top = $("topbar").offsetHeight + 6;
-  const x = Math.min(Math.max(8, (chipPos.x * 0.5 + 0.5) * innerWidth - w / 2), innerWidth - w - 8);
-  const y = Math.min(Math.max(top, (-chipPos.y * 0.5 + 0.5) * innerHeight - h - 26), innerHeight - h - 90);
-  chip.style.transform = `translate(${x}px, ${y}px)`;
-}
 fmenu.addEventListener("click", (e) => {
   const t = e.target as HTMLElement, go = t.closest<HTMLElement>("[data-go]"), a = t.closest<HTMLElement>("[data-act]");
   if (go) { sound.tick(); goScreen(go.dataset.go!); }
   else if (a) { sound.tick(); act = a.dataset.act as "explode" | "weapon"; stack = ["root", act]; showScreen(act); updateHud(); }
   else if (t.closest(".fm-fire")) { // fire straight away, then collapse the menu into the target chip
     if (!sel || counting) return;
-    ready = true; fmenu.hidden = true; updateChip(); updateAction(); updateHud(); strikeNow();
+    ready = true; fmenu.hidden = true; updateAction(); updateHud(); strikeNow();
   }
 });
 $("fm-back").onclick = backScreen;
-$("tc-edit").onclick = () => { sound.tick(); stack = act ? ["root", act] : ["root"]; openMenu(); };
-$("tc-x").onclick = () => clearTarget();
-shell.onSheet = () => { if (!fmenu.hidden) { fmenu.hidden = true; updateChip(); } }; // panel dragged up: menu steps aside, target stays
+shell.onSheet = () => { fmenu.hidden = true; }; // panel dragged up: menu steps aside, target stays; tap the map to bring it back
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !fmenu.hidden) { e.preventDefault(); stack.length > 1 ? backScreen() : clearTarget(); } });
 
 /** Pick a target; the menu opens at screen point `at` (the tap) on its first screen. */
@@ -350,7 +332,6 @@ function updateAction() {
   $("go").hidden = counting || !sel || !ready || mode !== "map";
   $("go").textContent = act === "weapon" ? "🚀 Fire" : +el.dl.value > 0 ? "⏱ Start Countdown" : "💥 Detonate";
   $("abort").hidden = !counting;
-  updateChip();
 }
 
 // ---- detonation -----------------------------------------------------------
@@ -473,7 +454,7 @@ canvas.addEventListener("pointermove", (e) => {
 });
 const release = (e: PointerEvent) => {
   pointers.delete(e.pointerId);
-  if (e.pointerId === grab) { endGrab(); controls.enabled = true; fmenu.hidden && updateChip(); }
+  if (e.pointerId === grab) { endGrab(); controls.enabled = true; }
   if (!pointers.size && e.type === "pointercancel") multi = false;
 };
 canvas.addEventListener("pointercancel", release); canvas.addEventListener("lostpointercapture", (e) => { if (e.pointerId === grab) release(e); });
@@ -581,7 +562,6 @@ function loop() {
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
   markerRoot.children.forEach((m) => m.scale.setScalar(m === reticle && grab !== null ? sc * 1.5 : sc));
-  placeChip();
   markerRoot.visible = !flight.active; // overlay ignores scene depth, so beacons would show through terrain in flight
   camera.position.add(shake.off);
   // haze: far enough to keep the map clear, close enough in flight to soften the horizon

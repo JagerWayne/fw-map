@@ -19,8 +19,14 @@ export function stepper(el: HTMLInputElement | HTMLSelectElement, title: string)
   const min = isList ? 0 : +(el.min || 0), max = isList ? el.options.length - 1 : +(el.max || 100), unit = isList ? 1 : +(el.step || 1) || 1;
   const wrap = isList ? true : max - min === 359; // 0..359 headings wrap; everything else clamps
   const sizes = isList ? [1] : SIZES.filter((s) => s * unit <= max - min);
-  const out = document.createElement("output"), cap = document.createElement("div");
-  cap.className = "stp-t"; out.className = isList ? "stp-v stp-list" : "stp-v";
+  const out = document.createElement("output"), txt = document.createElement("span"), cap = document.createElement("div");
+  cap.className = "stp-t"; out.className = "stp-v"; txt.className = "stp-txt"; out.append(txt);
+  if (isList) { // the small ⌄ opens the native picker of the original <select>
+    const dd = document.createElement("button");
+    dd.type = "button"; dd.className = "stp-dd"; dd.textContent = "⌄"; dd.setAttribute("aria-label", `Choose ${title}`);
+    dd.onclick = () => { try { (el as HTMLSelectElement).showPicker(); } catch { el.focus(); } };
+    out.append(dd);
+  }
   const btn = (dir: 1 | -1, s: number) => {
     const b = document.createElement("button");
     b.type = "button"; b.dataset.dir = String(dir); b.dataset.s = String(s);
@@ -38,8 +44,8 @@ export function stepper(el: HTMLInputElement | HTMLSelectElement, title: string)
     cap.textContent = title;
     if (isList) {
       const o = (el as HTMLSelectElement).selectedOptions[0], g = o?.parentElement instanceof HTMLOptGroupElement ? o.parentElement.label : "";
-      out.textContent = o?.textContent ?? ""; if (g) cap.textContent = `${title} · ${g}`;
-    } else out.textContent = Number(el.value).toLocaleString();
+      txt.textContent = o?.textContent ?? ""; if (g) cap.textContent = `${title} · ${g}`;
+    } else txt.textContent = Number(el.value).toLocaleString();
   };
   const step = (dir: 1 | -1, s: number) => {
     const v = nextValue(cur(), dir, s * unit, min, max, wrap);
@@ -52,7 +58,7 @@ export function stepper(el: HTMLInputElement | HTMLSelectElement, title: string)
   const stop = () => { clearTimeout(t); clearInterval(iv); };
   row.addEventListener("pointerdown", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-    if (!b) return;
+    if (!b?.dataset.dir) return; // the dropdown button handles its own click
     e.preventDefault(); stop();
     const dir = +b.dataset.dir! as 1 | -1, s = +b.dataset.s!;
     step(dir, s);
@@ -62,10 +68,13 @@ export function stepper(el: HTMLInputElement | HTMLSelectElement, title: string)
   addEventListener("blur", stop);
   row.addEventListener("keydown", (e) => { // keyboard: Enter / Space on a focused button steps once
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-    if (b && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); step(+b.dataset.dir! as 1 | -1, +b.dataset.s!); }
+    if (b?.dataset.dir && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); step(+b.dataset.dir! as 1 | -1, +b.dataset.s!); }
   });
   el.addEventListener("input", show); el.addEventListener("change", show);
-  el.hidden = true; el.before(box); show();
+  // lists keep their <select> rendered (invisible, under the value) so showPicker() has something to anchor to
+  if (isList) { el.before(box); box.append(el); el.classList.add("stp-native"); } else { el.hidden = true; el.before(box); }
+  if (isList) box.style.position = "relative";
+  show();
   return box;
 }
 

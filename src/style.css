@@ -112,7 +112,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #update-status { font-size: 12px; opacity: .85; }
 
 /* ---- flight ---------------------------------------------------------------- */
-body.flying #topbar, body.flying #panel, body.flying .action, body.flying #tchip { display: none; }
+body.flying #topbar, body.flying #panel, body.flying .action { display: none; }
 body.flying #toast { bottom: auto; top: 24%; }
 body.flying #fly-exit { display: block !important; }
 #fhud { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; image-rendering: pixelated; }
@@ -189,11 +189,6 @@ body.flying #mapctl { display: none; }
 #fmenu #strike b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 
-/* collapsed menu: target chip beside the reticle */
-#tchip { position: fixed; left: 0; top: 0; z-index: 11; display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: var(--radius-ctl); background: var(--bg-glass); backdrop-filter: blur(8px); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-float); white-space: nowrap; }
-#tc-text { padding: 0 8px 0 10px; font: 600 13px var(--font-mono); font-variant-numeric: tabular-nums; }
-#tchip button { min-height: 32px; padding: 2px 12px; font-size: 13px; }
-#tc-x { padding: 2px 10px; background: var(--accent-danger); border-color: var(--accent-danger); }
 
 /* ==== PWA dialogs (pwa-kit), on the same glass tokens ==== */
 .modal-card { width: 100%; background: var(--bg-glass); backdrop-filter: blur(14px); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-float); padding: 20px 24px; color: var(--text-light); border-radius: var(--radius-card); font-family: var(--font-ui); }
@@ -274,9 +269,9 @@ button.on:hover { background: rgba(79, 195, 255, .3); }
 /* primary actions: orange outline with glow */
 #t-play, .action, .tac-btn.danger { background: rgba(255, 90, 31, .16); border: 1px solid var(--accent-primary); color: #fff; box-shadow: var(--glow-orange); text-transform: uppercase; letter-spacing: .05em; }
 #t-play:hover, .action:hover, .tac-btn.danger:hover { background: rgba(255, 90, 31, .32); }
-.action.abort, #t-btns .fire, #tc-x { background: rgba(239, 68, 68, .18); border-color: var(--accent-danger); box-shadow: var(--glow-red); }
+.action.abort, #t-btns .fire { background: rgba(239, 68, 68, .18); border-color: var(--accent-danger); box-shadow: var(--glow-red); }
 .action.abort:hover { background: rgba(239, 68, 68, .34); }
-#panel, #topbar button, #modes, #tchip, #help-ov, .modal-card, #t-card, #t-bye, #nk-strip, #tip, #toast, #banner, #mapctl button, #t-thr, #t-btns .t-mini button { border: 1px solid var(--hud-line); box-shadow: var(--shadow-float), var(--glow-cyan); }
+#panel, #topbar button, #modes, #help-ov, .modal-card, #t-card, #t-bye, #nk-strip, #tip, #toast, #banner, #mapctl button, #t-thr, #t-btns .t-mini button { border: 1px solid var(--hud-line); box-shadow: var(--shadow-float), var(--glow-cyan); }
 #modes { border-radius: 14px; } #modes button { border-radius: 10px; }
 #grip span { background: var(--accent-cyan); box-shadow: var(--glow-cyan); }
 #t-thr i { background: var(--text-light); } #t-thr.on i { background: var(--accent-cyan); }
@@ -298,3 +293,10 @@ button.on:hover { background: rgba(79, 195, 255, .3); }
 .stp-t::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 10px; margin-top: -5px; border-radius: 2px; background: var(--accent-cyan); }
 .fm-nav { grid-template-columns: 1fr 2.1fr; }
 #fmenu .fm-fire { font-size: 13px; letter-spacing: .02em; }
+/* list stepper: text scrolls, the ⌄ button opens the picker */
+.stp-v { overflow: hidden; padding: 0 0 0 6px; }
+.stp-txt { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; text-align: center; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
+.stp-txt::-webkit-scrollbar { display: none; }
+.stp-v.stp-list::after, #fmenu .stp-v.stp-list::after { content: none; }
+#fmenu .stp-row .stp-dd, .stp-dd { flex: none; align-self: stretch; min-height: 0; width: 34px; padding: 0; border: 0; border-left: 1px solid var(--hud-line); border-radius: 0 12px 12px 0; background: transparent; color: var(--accent-cyan); font-size: 18px; letter-spacing: 0; }
+.stp-native { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; opacity: 0; pointer-events: none; }
