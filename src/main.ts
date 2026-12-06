@@ -8,13 +8,13 @@ import {
 } from "./sim/blastPhysics.ts";
 import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
-import { warhead } from "./sim/weapons.ts";
+import { warhead, WEAPONS } from "./sim/weapons.ts";
 import { Ships } from "./ships.ts";
 import { createShell, type Mode } from "./ui/shell.ts";
 import { HAZE, PixelPass, skyTexture } from "./gfx/pixel.ts";
 import { createSea } from "./gfx/water.ts";
 import { Clouds } from "./gfx/clouds.ts";
-import { createStrike } from "./strike.ts";
+import { createStrike, GROUPS, size } from "./strike.ts";
 import type { Ctx, Site } from "./ctx.ts";
 import { Debris, MAX_DEBRIS } from "./debris.ts";
 import { createFlight } from "./flight/flight.ts";
@@ -219,10 +219,12 @@ $("hud-body").addEventListener("change", (e) => {
 // ---- modal ----------------------------------------------------------------
 const sync = () => {
   $("ws-v").textContent = el.ws.value; $("wd-v").textContent = el.wd.value;
-  $("dl-v").textContent = el.dl.value; $("vs-v").textContent = el.vs.value; $("sk-v").textContent = el.sk.value;
+  $("vs-v").textContent = el.vs.value; $("sk-v").textContent = el.sk.value;
   localStorage.setItem("fw-map.shake", el.sk.value);
   $("h-row").hidden = el.burst.value !== "air";
   $("re-val").textContent = `RE ${EXPLOSIVES[el.expl.value as ExplosiveId].re}`;
+  $("fm-type").textContent = EXPLOSIVES[el.expl.value as ExplosiveId].label;
+  for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.classList.toggle("on", b.dataset.s === el.dl.value);
   if (sel) updateHud();
 };
 const slToKg = (v: number) => 50 * Math.pow(1000, v / 1000);
@@ -234,33 +236,92 @@ el.neqN.oninput = () => {
 for (const k of ["expl", "burst", "h", "ws", "wd", "dl", "vs", "sk"] as const) el[k].addEventListener("input", sync);
 el.sk.value = localStorage.getItem("fw-map.shake") ?? "40";
 
+// quantity − / +: one step of the current order of magnitude (24 -> 34 / 14, 100 -> 200 / 90)
+const stepQty = (dir: 1 | -1) => {
+  const v = Math.max(1, Math.round(+el.neqN.value || 1)), st = 10 ** Math.floor(Math.log10(dir > 0 ? v : Math.max(1, v - 1)));
+  el.neqN.value = String(Math.min(1e6, Math.max(1, v + dir * st))); el.neqN.dispatchEvent(new Event("input"));
+};
+$("q-minus").onclick = () => stepQty(-1); $("q-plus").onclick = () => stepQty(1);
+for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.onclick = () => { el.dl.value = b.dataset.s!; sync(); };
+
 const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
-/** Show the attack panel step that matches the flow state. */
-function showStep() {
-  $("wz-pick").hidden = !!sel; $("wz-target").hidden = !sel;
-  $("wz-choose").hidden = !!act; $("wz-explode").hidden = act !== "explode"; $("wz-weapon").hidden = act !== "weapon";
-  $("wz-nav").hidden = !act;
-  $("wz-next").textContent = act === "weapon" ? "Ready to fire ›" : "Ready to detonate ›";
+// ---- floating attack menu ---------------------------------------------------
+// Opens beside the tapped spot. One screen at a time (root -> explode / weapon -> type list / extra); Back pops, red X closes.
+const fmenu = $("fmenu");
+let stack = ["root"], anchor = { x: innerWidth / 2, y: innerHeight / 2 };
+function placeMenu() {
+  fmenu.hidden = false;
+  const r = fmenu.getBoundingClientRect(), top = $("topbar").offsetHeight + 6, gap = 18;
+  let x, y;
+  if (anchor.x + gap + r.width <= innerWidth - 8 || anchor.x - gap - r.width >= 8) { // beside the tap point, on whichever side fits
+    x = anchor.x + gap + r.width <= innerWidth - 8 ? anchor.x + gap : anchor.x - gap - r.width;
+    y = anchor.y - r.height / 2;
+  } else { // narrow screen: above or below it, whichever has more room
+    x = anchor.x - r.width / 2;
+    y = anchor.y - top > innerHeight - anchor.y ? anchor.y - gap - r.height : anchor.y + gap;
+  }
+  x = Math.min(Math.max(8, x), innerWidth - r.width - 8);
+  y = Math.min(Math.max(top, y), innerHeight - r.height - 8);
+  fmenu.style.left = x + "px"; fmenu.style.top = Math.max(top, y) + "px";
 }
-function select(s: Site) {
+function showScreen(name: string) {
+  for (const sc of fmenu.querySelectorAll<HTMLElement>(".fm-screen")) sc.hidden = sc.dataset.screen !== name;
+  $("fm-back").style.visibility = stack.length > 1 ? "visible" : "hidden";
+  if (name === "weapon") { $("fm-weapon").textContent = strike.weaponLabel; $("fm-note").textContent = strike.weapon.note; }
+  if (name === "weapons") buildWeaponList();
+  placeMenu();
+}
+function goScreen(name: string) { stack.push(name); showScreen(name); }
+function backScreen() {
+  if (stack.length > 1) stack.pop();
+  const top = stack[stack.length - 1];
+  if (top === "root" && act) { act = null; updateHud(); }
+  showScreen(top);
+}
+// explosive types and weapons as big list buttons (same style as the menu)
+for (const [id, v] of Object.entries(EXPLOSIVES)) {
+  const b = document.createElement("button"); b.className = "fm-btn"; b.textContent = `${v.label} · RE ${v.re}`;
+  b.onclick = () => { el.expl.value = id; sync(); backScreen(); };
+  $("fm-types").appendChild(b);
+}
+function buildWeaponList() {
+  const list = $("fm-weapons");
+  if (!list.childElementCount) for (const [g, f] of GROUPS) {
+    const h = document.createElement("div"); h.className = "fm-group"; h.textContent = g; list.appendChild(h);
+    for (const w of WEAPONS.filter(f)) {
+      const b = document.createElement("button"); b.className = "fm-btn"; b.dataset.id = w.id; b.textContent = `${w.label} · ${size(w)}`;
+      b.onclick = () => { strike.setWeapon(w.id); backScreen(); };
+      list.appendChild(b);
+    }
+  }
+  for (const b of list.querySelectorAll<HTMLElement>("[data-id]")) b.classList.toggle("on", b.dataset.id === strike.weapon.id);
+}
+fmenu.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement, go = t.closest<HTMLElement>("[data-go]"), a = t.closest<HTMLElement>("[data-act]");
+  if (go) { sound.tick(); goScreen(go.dataset.go!); }
+  else if (a) { sound.tick(); act = a.dataset.act as "explode" | "weapon"; stack = ["root", act]; showScreen(act); updateHud(); }
+  else if (t.closest(".fm-next")) { ready = true; sound.tick(); fmenu.hidden = true; shell.collapse(); updateAction(); updateHud(); }
+});
+$("fm-back").onclick = backScreen;
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !fmenu.hidden) { e.preventDefault(); stack.length > 1 ? backScreen() : clearTarget(); } });
+
+/** Pick a target; the menu opens at screen point `at` (the tap) on its first screen. */
+function select(s: Site, at?: { x: number; y: number }) {
   if (counting) return;
-  sel = s; hudFocus = null;
+  sel = s; hudFocus = null; act = null; ready = false;
   if (mode !== "map") setMode("map");
   $("m-name").textContent = s.name;
   $("m-meta").textContent = `${s.locality} · ${s.lat.toFixed(5)}°N, ${s.lon.toFixed(5)}°E`;
-  placeReticle(); showStep();
-  if (!ready) shell.open("attack"); // once armed, a new tap just moves the target (tap, fire, tap, fire)
-  updateAction(); sync();
+  if (at) anchor = at;
+  stack = ["root"]; showScreen("root");
+  placeReticle(); updateAction(); sync(); updateHud();
 }
 function clearTarget() {
   if (counting) return;
-  sel = null; hudFocus = null; act = null; ready = false;
-  placeReticle(); showStep(); updateHud(); updateAction();
+  sel = null; hudFocus = null; act = null; ready = false; fmenu.hidden = true;
+  placeReticle(); updateHud(); updateAction();
 }
 $("m-close").onclick = clearTarget;
-for (const b of document.querySelectorAll<HTMLElement>("#wz-choose [data-act]")) b.onclick = () => { act = b.dataset.act as "explode" | "weapon"; sound.tick(); showStep(); updateHud(); };
-$("wz-back").onclick = () => { act = null; ready = false; showStep(); updateHud(); updateAction(); };
-$("wz-next").onclick = () => { ready = true; sound.tick(); shell.collapse(); updateAction(); updateHud(); };
 /** The floating action button: Detonate / Fire once the flow is ready, Abort during the countdown. */
 function updateAction() {
   $("go").hidden = counting || !sel || !ready || mode !== "map";
@@ -372,13 +433,13 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   lastTap = { t: now, x: e.clientX, y: e.clientY };
   setRay(e);
   const s = hitSite();
-  if (s) return select(s);
+  if (s) return select(s, { x: e.clientX, y: e.clientY });
   const o = ray.ray.origin, d = ray.ray.direction;
   const dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
   const p = raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
   if (!p) return;
   const lon = LON0 + p[0] / 90_100, lat = LAT1 - p[2] / 110_950, land = terrain.isLand(p[0], p[2]);
-  select({ id: `custom-${Date.now()}`, name: land ? "Target" : "Sea target", locality: nearestLocality(p[0], p[2]).name, lat, lon, x: p[0], z: p[2], custom: true });
+  select({ id: `custom-${Date.now()}`, name: land ? "Target" : "Sea target", locality: nearestLocality(p[0], p[2]).name, lat, lon, x: p[0], z: p[2], custom: true }, { x: e.clientX, y: e.clientY });
 });
 const tip = $("tip");
 renderer.domElement.addEventListener("pointermove", (e) => {
@@ -493,6 +554,5 @@ if (!localStorage.getItem("fw-map.seen")) {
   setTimeout(() => ctx.toast(TOUCH ? "Tap anywhere to pick a target · Fly to pilot" : "Click anywhere to pick a target · Fly to pilot"), 800);
 }
 sync();
-showStep();
 updateHud();
 loop();

@@ -81,14 +81,9 @@ select, input[type=number] { width: 100%; margin-top: 4px; background: #0b1520; 
 #reset { width: 100%; margin-top: 8px; }
 #m-name { margin-top: 4px; }
 #m-meta { margin: 2px 0 6px; opacity: .75; }
-#m-close { width: 100%; margin-top: 6px; }
 #quality { width: 100%; }
 #help { opacity: .7; font-size: 12px; }
 
-/* ---- weapon tab (strike.ts) ------------------------------------------------ */
-#strike small { opacity: .7; display: block; margin: 2px 0; }
-#strike details { margin: 6px 0; }
-#strike summary { cursor: pointer; opacity: .85; padding: 6px 0; }
 
 /* ---- flight ---------------------------------------------------------------- */
 body.flying #topbar, body.flying #panel, body.flying .action { display: none; }
@@ -150,19 +145,40 @@ select, input[type=number] { border-radius: 0; border: 2px solid var(--ink); bac
   #panel { border: 3px solid var(--ink); border-left: 0; }
 }
 
-/* ---- attack flow (tab-attack) ------------------------------------------------ */
-#tab-attack h3 { margin: 10px 0 6px; font-size: 14px; color: var(--orange); }
-#tab-attack details { margin: 8px 0; }
-#tab-attack summary { cursor: pointer; padding: 8px 0; font-family: var(--px-font); text-transform: uppercase; font-weight: 700; opacity: .85; }
-.tgt { display: flex; align-items: center; gap: 8px; }
-.tgt > div { flex: 1; min-width: 0; }
-.tgt h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#m-close { flex: none; width: 44px; min-height: 44px; padding: 0; }
-.big2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.big2 button { min-height: 96px; font-size: 18px; line-height: 1.5; }
-#wz-nav { position: sticky; bottom: -16px; background: #13233ef2; padding: 8px 0; margin-bottom: -8px; }
-#wz-nav button { min-height: 48px; }
-#strike small { opacity: .7; display: block; margin: 2px 0; }
+/* ---- floating attack menu (#fmenu): plain white card, black text ---------------- */
+#fmenu { position: fixed; z-index: 12; width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - var(--top) - 16px); display: flex; flex-direction: column;
+  background: #fff; color: #111; border-radius: 16px; box-shadow: 0 8px 30px #0006; padding: 10px; font: 15px/1.35 system-ui, sans-serif; }
+#fmenu button, #fmenu input, #fmenu select { font: inherit; font-weight: 600; text-transform: none; letter-spacing: 0; color: #111;
+  background: #fff; border: 1.5px solid #d6d6d6; border-radius: 12px; box-shadow: none; }
+#fmenu button:hover { background: #f2f2f2; }
+#fmenu button.on { background: #111; color: #fff; border-color: #111; }
+#fmenu small, #fmenu label { color: #555; opacity: 1; }
+#fmenu header { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+#fmenu .fm-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#fmenu .fm-title b, #fmenu .fm-title small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#m-name { margin: 0; font-size: 16px; }
+#m-meta { margin: 0; font-size: 11px; }
+#fmenu #fm-back, #fmenu #m-close { flex: none; width: 40px; min-height: 40px; padding: 0; font-size: 20px; border-radius: 50%; }
+#fmenu #fm-back { border-color: transparent; }
+#fmenu #m-close { background: #e5322d; border-color: #e5322d; color: #fff; }
+#fmenu #m-close:hover { background: #c9241f; }
+.fm-screen { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+#fmenu .fm-btn { width: 100%; min-height: 52px; font-size: 16px; text-align: left; padding: 0 14px; }
+.fm-row { display: flex; align-items: center; gap: 8px; }
+.fm-row span:nth-child(2) { flex: 1; text-align: right; color: #555; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fm-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: min(60dvh, 420px); padding-right: 2px; }
+#fmenu .fm-list .fm-btn { min-height: 46px; font-size: 14px; }
+.fm-group { margin: 8px 0 0; font-size: 12px; font-weight: 700; color: #777; text-transform: uppercase; letter-spacing: .05em; }
+.fm-label { font-weight: 700; font-size: 13px; }
+.fm-qty { display: grid; grid-template-columns: 52px 1fr 52px; gap: 6px; }
+#fmenu .fm-qty button { min-height: 48px; font-size: 22px; padding: 0; }
+#fmenu .fm-qty input { margin: 0; text-align: center; font-size: 18px; min-height: 48px; }
+#fmenu input[type=range] { border: 0; accent-color: #111; }
+.fm-chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#fmenu .fm-chips button { min-height: 46px; font-size: 16px; }
+.fm-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+#fmenu .fm-nav button { min-height: 52px; }
+#strike label { margin: 6px 0; }
 #st-ship { width: 100%; margin-top: 6px; }
 
 /* ---- PWA dialogs (pwa-kit pwa-ui.html, recoloured to the game) ---------------- */

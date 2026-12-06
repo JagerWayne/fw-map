@@ -54,53 +54,53 @@
   <button id="abort" class="action abort" hidden>Abort</button>
   <button id="fly-exit" hidden>✕ Exit flight</button>
 
+  <!-- floating attack menu: opens at the tapped spot; one screen at a time, Back returns, red X closes -->
+  <div id="fmenu" role="dialog" aria-label="Attack menu" hidden>
+    <header>
+      <button id="fm-back" aria-label="Back">‹</button>
+      <div class="fm-title"><b id="m-name"></b><small id="m-meta"></small></div>
+      <button id="m-close" aria-label="Close menu">✕</button>
+    </header>
+    <div class="fm-screen" data-screen="root">
+      <button class="fm-btn" data-act="explode">💥 Explode</button>
+      <button class="fm-btn" data-act="weapon">🚀 Weapon</button>
+    </div>
+    <div class="fm-screen" data-screen="explode" hidden>
+      <button class="fm-btn fm-row" data-go="types"><span>Type</span><span id="fm-type"></span><span>›</span></button>
+      <div class="fm-label">Quantity (kg) <small id="re-val"></small></div>
+      <div class="fm-qty"><button id="q-minus" aria-label="Less">−</button><input id="neq-n" type="number" min="1" max="1000000" step="1" value="1000" aria-label="Quantity in kg" /><button id="q-plus" aria-label="More">+</button></div>
+      <input id="neq-r" type="range" min="0" max="1000" value="333" aria-label="Quantity slider" />
+      <div class="fm-label">Countdown (s)</div>
+      <div class="fm-chips" id="cd-chips"><button data-s="0">0</button><button data-s="3">3</button><button data-s="5">5</button><button data-s="10">10</button></div>
+      <input id="dl" type="hidden" value="5" />
+      <div class="fm-nav"><button data-go="xextra">Extra</button><button class="fm-next on">Next ›</button></div>
+    </div>
+    <div class="fm-screen" data-screen="types" hidden><div class="fm-list" id="fm-types"></div><select id="expl" hidden></select></div>
+    <div class="fm-screen" data-screen="xextra" hidden>
+      <label>Burst type
+        <select id="burst"><option value="ground">Ground burst</option><option value="air">Elevated / airburst</option></select>
+      </label>
+      <label id="h-row" hidden>Burst height (m)
+        <input id="h-n" type="number" min="1" max="2000" value="50" />
+      </label>
+    </div>
+    <div class="fm-screen" data-screen="weapon" hidden>
+      <button class="fm-btn fm-row" data-go="weapons"><span>Type</span><span id="fm-weapon"></span><span>›</span></button>
+      <small id="fm-note"></small>
+      <div class="fm-nav"><button data-go="wextra">Extra</button><button class="fm-next on">Next ›</button></div>
+    </div>
+    <div class="fm-screen" data-screen="weapons" hidden><div class="fm-list" id="fm-weapons"></div></div>
+    <div class="fm-screen" data-screen="wextra" hidden></div>
+  </div>
+
   <section id="panel" class="peek">
     <div id="grip" aria-label="Resize panel"><span></span></div>
     <div id="peek-line">Tap the map to pick a target</div>
     <nav id="tabs">
-      <button data-tab="attack" class="on">Attack</button><button data-tab="results">Results</button><button data-tab="settings">Settings</button>
+      <button data-tab="results" class="on">Results</button><button data-tab="settings">Settings</button>
       <button id="collapse" title="Collapse panel" aria-label="Collapse panel">‹</button>
     </nav>
-    <div id="tab-attack" class="tab">
-      <div id="wz-pick">
-        <h2>1 · Pick a target</h2>
-        <p>Tap anywhere on the map, land or sea. Fireworks factories can be shown as red beacons (Settings).</p>
-      </div>
-      <div id="wz-target" hidden>
-        <div class="tgt">
-          <div><h2 id="m-name"></h2><small id="m-meta"></small></div>
-          <button id="m-close" title="Clear target" aria-label="Clear target">✕</button>
-        </div>
-        <div id="wz-choose">
-          <h3>2 · How?</h3>
-          <div class="big2"><button data-act="explode">💥<br>Explode</button><button data-act="weapon">🚀<br>Weapon</button></div>
-        </div>
-        <div id="wz-explode" hidden>
-          <h3>3 · Explosion</h3>
-          <label>Explosive type <span id="re-val"></span>
-            <select id="expl"></select>
-          </label>
-          <label>Quantity (kg)
-            <input id="neq-r" type="range" min="0" max="1000" value="333" />
-            <input id="neq-n" type="number" min="1" max="1000000" step="1" value="1000" />
-          </label>
-          <label>Countdown (s): <b id="dl-v">5</b>
-            <input id="dl" type="range" min="0" max="30" value="5" />
-          </label>
-          <details><summary>Extra</summary>
-            <label>Burst type
-              <select id="burst"><option value="ground">Ground burst</option><option value="air">Elevated / airburst</option></select>
-            </label>
-            <label id="h-row" hidden>Burst height (m)
-              <input id="h-n" type="number" min="1" max="2000" value="50" />
-            </label>
-          </details>
-        </div>
-        <div id="wz-weapon" hidden><h3>3 · Weapon</h3></div>
-        <div id="wz-nav" class="row" hidden><button id="wz-back">‹ Back</button><button id="wz-next" class="on">Next ›</button></div>
-      </div>
-    </div>
-    <div id="tab-results" class="tab" hidden>
+    <div id="tab-results" class="tab">
       <div id="hud-body"></div>
       <button id="reset">Reset map</button>
     </div>

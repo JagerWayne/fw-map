@@ -13,8 +13,8 @@ npm run build
 
 ## Layout
 - **Top bar**: Map · Fly modes, settings (☰) and sound.
-- **Attack in steps**: (1) tap anywhere on the map, land or sea, or a red beacon; (2) choose *Explode* or *Weapon*; (3) Explode: explosive type (incl. LPG gas cylinder: 12 kg, 24 kg or any amount), quantity, countdown; Weapon: munition. Less-used settings sit under *Extra*. *Ready* tucks the panel away and shows the floating Detonate / Fire button; after that, a tap just moves the target, so you can tap, fire, tap, fire.
-- **Panel** with tabs Attack · Results · Settings (wind lives in Settings). On phones it is a bottom sheet (drag or tap the handle: peek / half / full) and tucks away on its own when something explodes, so the view stays clear; the summary line shows the headline numbers. On desktop it docks on the left.
+- **Attack menu**: tap anywhere on the map, land or sea, or a red beacon, and a floating menu opens beside the spot. Pick *Explode* or *Weapon*. Explode: type (scrollable list, incl. LPG gas cylinder), quantity (− / + or slider), countdown 0 / 3 / 5 / 10 s. Weapon: munition from a scrollable list. *Extra* holds the less-used settings, ‹ goes back a screen, the red ✕ closes the menu. *Next* closes it and shows the floating Detonate / Fire button; a new tap opens the menu again.
+- **Panel** with tabs Results · Settings (wind lives in Settings). On phones it is a bottom sheet (drag or tap the handle: peek / half / full) and tucks away on its own when something explodes, so the view stays clear; the summary line shows the headline numbers. On desktop it docks on the left.
 - **Floating button**: Detonate or Fire (and Abort during the countdown).
 - **Camera**: drag to orbit, pinch / wheel to zoom, two fingers / right-drag to pan, double-tap / double-click to zoom in. In flight, drag the screen to look around the aircraft, pinch to change distance, double-tap to recentre.
 

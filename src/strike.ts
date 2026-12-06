@@ -5,20 +5,18 @@ import { ROCKET_LAUNCH_MS, simulate, solveDrop, solveElevation, type Weapon, wea
 import { view, WU } from "./terrain.ts";
 
 const rad = (d: number) => (d * Math.PI) / 180;
-const size = (w: Weapon) => (w.yieldKt ? (w.yieldKt >= 1000 ? `${w.yieldKt / 1000} Mt` : `${w.yieldKt} kt`) : `${w.explosiveKg} kg`);
-const GROUPS: [string, (w: Weapon) => boolean][] = [
+export const size = (w: Weapon) => (w.yieldKt ? (w.yieldKt >= 1000 ? `${w.yieldKt / 1000} Mt` : `${w.yieldKt} kt`) : `${w.explosiveKg} kg`);
+export const GROUPS: [string, (w: Weapon) => boolean][] = [
   ["Bombs", (w) => w.kind === "bomb" && !w.yieldKt], ["Missiles & rockets", (w) => w.kind === "rocket"],
   ["Nuclear", (w) => !!w.yieldKt], ["Guns & mortars", (w) => w.kind === "shell"],
 ];
 
-/** Weapon step of the attack panel: pick a munition (extra launch options folded away); fire() solves the drop point / launch elevation. */
+/** Weapon settings for the floating menu: the munition (picked from a list in main.ts) and its Extra screen; fire() solves the drop point / launch elevation. */
 export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   const root = document.createElement("section");
   root.id = "strike";
   root.innerHTML = `
-      <label>Weapon <select id="st-w">${GROUPS.map(([g, f]) => `<optgroup label="${g}">${WEAPONS.filter(f).map((w) => `<option value="${w.id}">${w.label} · ${size(w)}</option>`).join("")}</optgroup>`).join("")}</select></label>
-      <small id="st-note"></small>
-      <details><summary>Extra</summary>
+      <select id="st-w" hidden>${GROUPS.map(([g, f]) => `<optgroup label="${g}">${WEAPONS.filter(f).map((w) => `<option value="${w.id}">${w.label} · ${size(w)}</option>`).join("")}</optgroup>`).join("")}</select>
       <div id="st-bomb">
         <label>Release altitude (m): <b id="st-alt-v">3000</b><input id="st-alt" type="range" min="300" max="9000" step="100" value="3000"></label>
         <label>Ground speed (m/s): <b id="st-spd-v">180</b><input id="st-spd" type="range" min="80" max="300" step="5" value="180"></label>
@@ -33,9 +31,8 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
       <label>Fuze <select id="st-fz"><option value="0">Impact</option><option value="30">Airburst 30 m</option><option value="100">Airburst 100 m</option><option value="300">Airburst 300 m</option><option value="550">Airburst 550 m (nuclear)</option></select></label>
       <label>Time <select id="st-ts"><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
         <input id="st-fol" type="checkbox" checked> follow shot</label>
-      <button id="st-ship">Strike nearest ship now</button>
-      </details>`;
-  document.getElementById("wz-weapon")!.appendChild(root);
+      <button id="st-ship">Strike nearest ship now</button>`;
+  document.querySelector('[data-screen="wextra"]')!.appendChild(root);
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
   let onChange = () => {};
 
@@ -43,7 +40,6 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   const refresh = () => {
     const weapon = w();
     $("st-bomb").hidden = weapon.kind !== "bomb"; $("st-gun").hidden = weapon.kind === "bomb";
-    $("st-note").textContent = weapon.note;
     for (const [id, out] of [["st-alt", "st-alt-v"], ["st-spd", "st-spd-v"], ["st-hdg", "st-hdg-v"], ["st-rng", "st-rng-v"], ["st-brg", "st-brg-v"], ["st-n", "st-n-v"], ["st-sc", "st-sc-v"]]) {
       $(out).textContent = $<HTMLInputElement>(id).value;
     }
@@ -102,6 +98,8 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   return {
     fire: (x: number, z: number) => { fire(x, z); },
     get weapon() { return w(); },
+    /** Pick a munition by id (from the menu's weapon list). */
+    setWeapon(id: string) { const sel = $<HTMLSelectElement>("st-w"); sel.value = id; sel.dispatchEvent(new Event("input", { bubbles: true })); },
     get weaponLabel() { return w().label; },
     /** Airburst height chosen under Extra (0 = impact), for the blast prediction. */
     get fuzeAgl() { return +$<HTMLSelectElement>("st-fz").value; },

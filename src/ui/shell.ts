@@ -78,6 +78,6 @@ export function createShell() {
     set onMode(f: (m: Mode) => void) { onMode = f; },
   };
   setSnap(DESKTOP() ? "half" : "peek");
-  showTab("attack");
+  showTab("results");
   return api;
 }

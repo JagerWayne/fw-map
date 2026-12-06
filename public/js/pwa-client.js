@@ -204,7 +204,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
   $nk('to-menu').onclick = () => window.pwaShowMenu();
   addEventListener('popstate', () => show(true));       // Android back / browser back returns to the menu
   addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && title.hidden && !document.body.classList.contains('flying') && !$nk('help-ov')) { e.preventDefault(); window.pwaShowMenu(); return; }
+    if (e.key === 'Escape' && title.hidden && !document.body.classList.contains('flying') && !$nk('help-ov') && $nk('fmenu').hidden) { e.preventDefault(); window.pwaShowMenu(); return; }
     if (title.hidden || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;   // arrow keys move between menu buttons
     const btns = [...title.querySelectorAll('button')].filter((b) => b.offsetParent);
     const i = btns.indexOf(document.activeElement);
