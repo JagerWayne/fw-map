@@ -1,0 +1,212 @@
+[
+  {
+    "id": "FW_1",
+    "name": "BURMARRAD - SM - FW",
+    "lat": 35.938781,
+    "lon": 14.424282
+  },
+  {
+    "id": "FW_2",
+    "name": "FW - NOT IS SERVICE",
+    "lat": 35.864252,
+    "lon": 14.458112
+  },
+  {
+    "id": "FW_35",
+    "name": "GHARB - San Dimitri - FW",
+    "lat": 36.071837,
+    "lon": 14.205955
+  },
+  {
+    "id": "FW_3",
+    "name": "GHARGHUR- San Bert - FW",
+    "lat": 35.921725,
+    "lon": 14.46017
+  },
+  {
+    "id": "FW_4",
+    "name": "GHAXAQ - San Guzepp - FW",
+    "lat": 35.844138,
+    "lon": 14.523586
+  },
+  {
+    "id": "FW_5",
+    "name": "GHAXAQ - St Marija - FW",
+    "lat": 35.839565,
+    "lon": 14.521176
+  },
+  {
+    "id": "FW_6",
+    "name": "GUDJA - Madonna Ruzarju - FW",
+    "lat": 35.835099,
+    "lon": 14.511841
+  },
+  {
+    "id": "FW_7",
+    "name": "GUDJA - Tac Cintura - FW",
+    "lat": 35.854864,
+    "lon": 14.507061
+  },
+  {
+    "id": "FW_8",
+    "name": "IKLIN - St Michael - FW",
+    "lat": 35.907029,
+    "lon": 14.449951
+  },
+  {
+    "id": "FW_9",
+    "name": "IMQABBA - Santa Marija - FW",
+    "lat": 35.852412,
+    "lon": 14.457988
+  },
+  {
+    "id": "FW_10",
+    "name": "IMQABBA - Tal Gilju - FW",
+    "lat": 35.854221,
+    "lon": 14.455872
+  },
+  {
+    "id": "FW_34",
+    "name": "KERCEM - St Marija  - FW",
+    "lat": 36.038758,
+    "lon": 14.200552
+  },
+  {
+    "id": "FW_11",
+    "name": "KIRKOP - San Guzepp - FW",
+    "lat": 35.824887,
+    "lon": 14.489853
+  },
+  {
+    "id": "FW_12",
+    "name": "KIRKOP - San Leonardu FW",
+    "lat": 35.833901,
+    "lon": 14.511493
+  },
+  {
+    "id": "FW_14",
+    "name": "LUQA - Banda Sant Andrija - FW",
+    "lat": 35.859821,
+    "lon": 14.468499
+  },
+  {
+    "id": "FW_13",
+    "name": "LUQA - Banda Unjoni - FW",
+    "lat": 35.867324,
+    "lon": 14.504496
+  },
+  {
+    "id": "FW_15",
+    "name": "MGARR - Santa Marija - FW",
+    "lat": 35.915923,
+    "lon": 14.369178
+  },
+  {
+    "id": "FW_16",
+    "name": "MOSTA - 15 t Awwissu - FW",
+    "lat": 35.903899,
+    "lon": 14.399604
+  },
+  {
+    "id": "FW_17",
+    "name": "MOSTA - Santa Marija - FW",
+    "lat": 35.927431,
+    "lon": 14.385187
+  },
+  {
+    "id": "FW_18",
+    "name": "QORMI - San Bastjan - FW",
+    "lat": 35.867367,
+    "lon": 14.473255
+  },
+  {
+    "id": "FW_19",
+    "name": "QORMI - San Gorg - FW",
+    "lat": 35.886247,
+    "lon": 14.46223
+  },
+  {
+    "id": "FW_20",
+    "name": "QRENDI - Indipendant (Ta Eddie) - FW",
+    "lat": 35.826469,
+    "lon": 14.455294
+  },
+  {
+    "id": "FW_21",
+    "name": "QRENDI - Santa Marija - FW",
+    "lat": 35.833152,
+    "lon": 14.446611
+  },
+  {
+    "id": "FW_22",
+    "name": "QRENDI - Ta Lourdes",
+    "lat": 35.827153,
+    "lon": 14.453075
+  },
+  {
+    "id": "FW_23",
+    "name": "RABAT - 19 Ta Marzu - FW",
+    "lat": 35.896558,
+    "lon": 14.363424
+  },
+  {
+    "id": "FW_24",
+    "name": "RABAT - San Pawl - FW",
+    "lat": 35.893004,
+    "lon": 14.367945
+  },
+  {
+    "id": "FW_25",
+    "name": "SAFI  - San Pawl - FW",
+    "lat": 35.831684,
+    "lon": 14.491873
+  },
+  {
+    "id": "FW_26",
+    "name": "SAN GWANN - FW (USED BY NAXXAR)",
+    "lat": 35.939285,
+    "lon": 14.427142
+  },
+  {
+    "id": "FW_27",
+    "name": "SIGGIEWI - San Nikola - FW",
+    "lat": 35.86023,
+    "lon": 14.429147
+  },
+  {
+    "id": "FW_28",
+    "name": "ZEBBUG - 12Th May - FW",
+    "lat": 35.863159,
+    "lon": 14.429807
+  },
+  {
+    "id": "FW_29",
+    "name": "ZEBBUG - San Filep - FW",
+    "lat": 35.866909,
+    "lon": 14.425721
+  },
+  {
+    "id": "FW_30",
+    "name": "ZEBBUG - San Guzepp - FW",
+    "lat": 35.867174,
+    "lon": 14.455356
+  },
+  {
+    "id": "FW_31",
+    "name": "ZEJTUN - 25 Ta Novembru - FW",
+    "lat": 35.847386,
+    "lon": 14.557578
+  },
+  {
+    "id": "FW_32",
+    "name": "ZURRIEQ - Mt Carmel - FW",
+    "lat": 35.824494,
+    "lon": 14.461889
+  },
+  {
+    "id": "FW_33",
+    "name": "ZURRIEQ - St Katerina FW",
+    "lat": 35.820626,
+    "lon": 14.475367
+  }
+]

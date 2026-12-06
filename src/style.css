@@ -1,0 +1,31 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1824; color: #e8eef5; font: 13px/1.4 system-ui, sans-serif; }
+#app { position: fixed; inset: 0; }
+[hidden] { display: none !important; }
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#banner { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); background: #5a3a00; border: 1px solid #f0a020; padding: 8px 14px; border-radius: 6px; max-width: 70vw; }
+#help { position: fixed; left: 10px; bottom: 8px; opacity: .7; font-size: 12px; pointer-events: none; }
+#fps { position: fixed; left: 10px; top: 8px; opacity: .6; font-size: 12px; }
+#tip { position: fixed; background: #000c; padding: 3px 8px; border-radius: 4px; pointer-events: none; transform: translate(12px, 12px); }
+#count { position: fixed; top: 14%; left: 50%; transform: translateX(-50%); font-size: 120px; font-weight: 800; color: #ff4b3a; text-shadow: 0 0 30px #000; pointer-events: none; }
+#modal, #hud { background: #101c2af0; border: 1px solid #2c4560; border-radius: 8px; box-shadow: 0 8px 30px #0008; }
+#modal { position: fixed; left: 24px; top: 50%; transform: translateY(-50%); width: 340px; padding: 12px 14px; max-height: 92vh; overflow: auto; }
+#modal label { display: block; margin: 8px 0; }
+#modal input[type=range], #modal select, #modal input[type=number] { width: 100%; margin-top: 3px; }
+#modal select, #modal input[type=number] { background: #0b1520; color: inherit; border: 1px solid #2c4560; border-radius: 4px; padding: 4px; }
+#modal header, #hud header { display: flex; justify-content: space-between; align-items: center; }
+h2, h3 { margin: 0; font-size: 16px; }
+#m-meta { margin: 2px 0 6px; opacity: .75; }
+button { background: #25405c; color: inherit; border: 1px solid #3b5f82; border-radius: 5px; padding: 5px 10px; cursor: pointer; }
+button:hover { background: #2f5073; }
+button.danger { background: #a3221a; border-color: #d4473d; font-weight: 700; flex: 1; padding: 9px; }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+#hud { position: fixed; right: 12px; top: 12px; width: 400px; max-height: calc(100vh - 24px); overflow: auto; padding: 10px 12px; }
+#hud #reset { width: 100%; margin-top: 8px; }
+#hud table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
+#hud th, #hud td { text-align: right; padding: 2px 4px; border-bottom: 1px solid #243a52; font-variant-numeric: tabular-nums; }
+#hud th:first-child, #hud td:first-child { text-align: left; }
+#hud h4 { margin: 8px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
+#hud .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+#hud small { opacity: .65; }
+#hud.collapsed #hud-body, #hud.collapsed #reset { display: none; }

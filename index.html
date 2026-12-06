@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Malta &amp; Gozo Voxel Blast Simulator</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app"></div>
+  <div id="flash"></div>
+  <div id="banner" hidden></div>
+  <div id="help">Drag: orbit · Right-drag: pan · Wheel: zoom · Click a red beacon to configure · Shift+click terrain: custom site</div>
+  <div id="tip" hidden></div>
+  <div id="count" hidden></div>
+  <div id="fps">-- fps</div>
+
+  <section id="modal" hidden>
+    <header><h2 id="m-name"></h2><button id="m-close" title="Close">×</button></header>
+    <p id="m-meta"></p>
+    <label>Net explosive quantity (kg)
+      <input id="neq-r" type="range" min="0" max="1000" value="333" />
+      <input id="neq-n" type="number" min="1" max="1000000" step="1" value="1000" />
+    </label>
+    <label>Explosive type <span id="re-val"></span>
+      <select id="expl"></select>
+    </label>
+    <label>Burst type
+      <select id="burst"><option value="ground">Ground burst</option><option value="air">Elevated / airburst</option></select>
+    </label>
+    <label id="h-row" hidden>Burst height (m)
+      <input id="h-n" type="number" min="1" max="2000" value="50" />
+    </label>
+    <label>Wind speed (m/s): <b id="ws-v">5</b>
+      <input id="ws" type="range" min="0" max="30" value="5" />
+    </label>
+    <label>Wind blows toward (°, 0=N 90=E): <b id="wd-v">90</b>
+      <input id="wd" type="range" min="0" max="359" value="90" />
+    </label>
+    <label>Countdown (s): <b id="dl-v">5</b>
+      <input id="dl" type="range" min="0" max="30" value="5" />
+    </label>
+    <label>Visual scale ×<b id="vs-v">5</b> <small>(crater / fireball size only; metrics stay true)</small>
+      <input id="vs" type="range" min="1" max="10" value="5" />
+    </label>
+    <div class="row"><button id="go" class="danger">Detonate</button><button id="abort" hidden>Abort</button></div>
+  </section>
+
+  <aside id="hud">
+    <header><h3>Blast metrics</h3><button id="hud-t" title="Collapse">–</button></header>
+    <div id="hud-body"></div>
+    <button id="reset">Reset map</button>
+  </aside>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

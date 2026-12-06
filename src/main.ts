@@ -1,0 +1,328 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import raw from "./data/factories.json";
+import heightsUrl from "./data/malta-height.bin?url";
+import {
+  arrivalTimeS, BlastInput, BlastResult, computeBlast, EXPLOSIVES, ExplosiveId, overpressureAtGround, raycastHeightfield,
+} from "./sim/blastPhysics.ts";
+import { Blast, Shake, Sound, worldPos } from "./fx.ts";
+import { Debris, MAX_DEBRIS } from "./debris.ts";
+import { CELL, COLS, LAT0, LAT1, LOCALITIES, LON0, LON1, nearestLocality, ROWS, Terrain, toXZ, VE, WU } from "./terrain.ts";
+
+interface Site { id: string; name: string; locality: string; lat: number; lon: number; x: number; z: number; custom?: boolean }
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+// ---- data -----------------------------------------------------------------
+const sites: Site[] = (raw as { id: string; name: string; locality?: string; lat: number; lon: number }[])
+  .filter((r) => r.lat > LAT0 && r.lat < LAT1 && r.lon > LON0 && r.lon < LON1)
+  .map((r) => {
+    const [x, z] = toXZ(r.lon, r.lat);
+    return { id: r.id, name: r.name, locality: r.locality ?? nearestLocality(x, z).name, lat: r.lat, lon: r.lon, x, z };
+  });
+if (!sites.length) {
+  const b = $("banner");
+  b.hidden = false;
+  b.textContent = "No factory data in src/data/factories.json. Run `npm run extract` (see scripts/extract.mjs). Shift+click the terrain to place a custom site meanwhile.";
+}
+
+// ---- scene ----------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+$("app").appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1824);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 6000);
+const mid = toXZ(14.43, 35.93);
+camera.position.set(mid[0] * WU, 330, mid[1] * WU + 330);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(mid[0] * WU, 0, mid[1] * WU);
+controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistance = 3; controls.maxDistance = 1800;
+
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x6b5a40, 1.6));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+sun.position.set(-300, 500, 200);
+scene.add(sun);
+
+const hbuf = await (await fetch(heightsUrl)).arrayBuffer(); // 4-byte header (cols, rows) then Int16 metres
+const terrain = new Terrain(new Int16Array(hbuf, 4));
+scene.add(terrain.mesh);
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x1b5f8f }));
+sea.position.set((COLS / 2) * 1, 0.5 * WU * VE, (ROWS / 2) * 1);
+scene.add(sea);
+
+const debris = new Debris(terrain);
+scene.add(debris.mesh);
+const blast = new Blast();
+scene.add(blast.group);
+const shake = new Shake();
+const sound = new Sound();
+
+// ---- markers --------------------------------------------------------------
+const markerRoot = new THREE.Group();
+scene.add(markerRoot);
+const pickables: THREE.Object3D[] = [];
+const pinMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
+function addMarker(s: Site) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 7, 8).translate(0, 3.5, 0), pinMat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12).translate(0, 8, 0), pinMat);
+  for (const m of [pole, head]) { m.userData.site = s; pickables.push(m); g.add(m); }
+  g.position.set(s.x * WU, terrain.heightAt(s.x, s.z) * WU * VE, s.z * WU);
+  g.userData.site = s;
+  markerRoot.add(g);
+}
+sites.forEach(addMarker);
+
+// ---- state ----------------------------------------------------------------
+let sel: Site | null = null;
+let result: BlastResult | null = null;
+let detonated = false, removedCols = 0, counting = false, cdTimer = 0;
+const ringGroup = new THREE.Group();
+scene.add(ringGroup);
+const ringVisible = [true, true, true, true];
+
+const el = {
+  neqR: $<HTMLInputElement>("neq-r"), neqN: $<HTMLInputElement>("neq-n"), expl: $<HTMLSelectElement>("expl"),
+  burst: $<HTMLSelectElement>("burst"), h: $<HTMLInputElement>("h-n"), ws: $<HTMLInputElement>("ws"),
+  wd: $<HTMLInputElement>("wd"), dl: $<HTMLInputElement>("dl"), vs: $<HTMLInputElement>("vs"),
+};
+for (const [id, v] of Object.entries(EXPLOSIVES)) el.expl.add(new Option(`${v.label} (RE ${v.re})`, id));
+el.expl.value = "perchlorate";
+
+const input = (): BlastInput => ({
+  neqKg: Math.max(1, +el.neqN.value || 1),
+  explosive: el.expl.value as ExplosiveId,
+  burstHeightM: el.burst.value === "air" ? Math.max(1, +el.h.value || 1) : 0,
+});
+const windMs = (): [number, number] => {
+  const s = +el.ws.value, d = (+el.wd.value * Math.PI) / 180;
+  return [Math.sin(d) * s, -Math.cos(d) * s]; // +z is south
+};
+
+// ---- rings ----------------------------------------------------------------
+function buildRings() {
+  ringGroup.clear();
+  if (!sel || !result) return;
+  result.rings.forEach((r, k) => {
+    if (r.radiusM < 1) return;
+    const pts: THREE.Vector3[] = [];
+    for (let a = 0; a < 160; a++) {
+      const t = (a / 160) * Math.PI * 2, x = sel!.x + Math.cos(t) * r.radiusM, z = sel!.z + Math.sin(t) * r.radiusM;
+      pts.push(new THREE.Vector3(x * WU, terrain.heightAt(x, z) * WU * VE + 0.4, z * WU));
+    }
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 240, Math.max(0.12, r.radiusM * WU * 0.004), 4, true),
+      new THREE.MeshBasicMaterial({ color: r.color }),
+    );
+    tube.visible = ringVisible[k];
+    tube.userData.k = k;
+    ringGroup.add(tube);
+  });
+}
+
+// ---- HUD ------------------------------------------------------------------
+const fmt = (n: number, d = 0) => n.toLocaleString(undefined, { maximumFractionDigits: d });
+function updateHud() {
+  const body = $("hud-body");
+  if (!sel) { body.innerHTML = "<p>Select a factory beacon to preview blast metrics.</p>"; return; }
+  const inp = input();
+  result = computeBlast(inp);
+  const r = result, c = r.crater;
+  const rows = r.rings.map((x, k) =>
+    `<tr><td><label><input type="checkbox" data-ring="${k}" ${ringVisible[k] ? "checked" : ""}><span class="sw" style="background:#${x.color.toString(16).padStart(6, "0")}"></span>${x.psi} psi</label></td>
+     <td>${fmt(x.radiusM)}</td><td>${fmt(x.arrivalS, 1)}</td><td>${fmt(x.windKmh)}</td><td>${fmt(x.splDb)}</td><td>${fmt(x.thermalKJm2, 1)}</td></tr>`).join("");
+  const foot = r.rings.map((x) => {
+    const f = terrain.footprint(sel!.x, sel!.z, x.radiusM);
+    const names = LOCALITIES.filter((l) => Math.hypot(l.x - sel!.x, l.z - sel!.z) <= x.radiusM).map((l) => l.name);
+    return `<tr><td>${x.psi} psi</td><td>${f.urbanKm2.toFixed(2)}</td><td>${f.ruralKm2.toFixed(2)}</td>
+      <td style="text-align:left;max-width:170px"><small>${names.length ? names.join(", ") : "none"}</small></td></tr>`;
+  }).join("");
+  body.innerHTML = `
+    <p><b>${sel.name}</b> · ${sel.locality}<br><small>${sel.lat.toFixed(5)}°N ${sel.lon.toFixed(5)}°E · ${detonated ? "DETONATED" : "prediction"}</small></p>
+    <p><small>TNT-eq ${fmt(r.tntKg)} kg · effective (ground reflection) ${fmt(r.effKg)} kg</small></p>
+    <h4>Overpressure zones</h4>
+    <table><tr><th>Zone</th><th>R (m)</th><th>Arrival (s)</th><th>Wind (km/h)</th><th>SPL (dB)</th><th>Thermal (kJ/m²)</th></tr>${rows}</table>
+    <h4>Crater (true scale)</h4>
+    <p>Diameter ${fmt(c.diameterM, 1)} m · depth ${fmt(c.depthM, 1)} m · ejecta ${fmt(c.ejectaM3)} m³</p>
+    <h4>Thermal &amp; seismic</h4>
+    <p>Fireball radius ${fmt(r.fireballM)} m · seismic ML ≈ ${r.seismicMl.toFixed(1)}</p>
+    <h4>Affected footprint (land)</h4>
+    <table><tr><th>Zone</th><th>Urban km²</th><th>Rural km²</th><th>Localities inside</th></tr>${foot}</table>
+    ${detonated ? `<p>Voxel columns carved: ${removedCols} · debris in flight: ${debris.activeCount} (cap ${MAX_DEBRIS})</p>` : ""}
+    <p><small>Kinney-Graham overpressure + Hopkinson-Cranz scaling; coastline, terrain and locality extents are approximate. Not a hazard assessment.</small></p>`;
+  buildRings();
+}
+$("hud-body").addEventListener("change", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.dataset.ring === undefined) return;
+  const k = +t.dataset.ring;
+  ringVisible[k] = t.checked;
+  ringGroup.children.forEach((m) => { if (m.userData.k === k) m.visible = t.checked; });
+});
+$("hud-t").onclick = () => $("hud").classList.toggle("collapsed");
+
+// ---- modal ----------------------------------------------------------------
+const sync = () => {
+  $("ws-v").textContent = el.ws.value; $("wd-v").textContent = el.wd.value;
+  $("dl-v").textContent = el.dl.value; $("vs-v").textContent = el.vs.value;
+  $("h-row").hidden = el.burst.value !== "air";
+  $("re-val").textContent = `RE ${EXPLOSIVES[el.expl.value as ExplosiveId].re}`;
+  if (sel) updateHud();
+};
+const slToKg = (v: number) => 50 * Math.pow(1000, v / 1000);
+el.neqR.oninput = () => { el.neqN.value = String(Math.round(slToKg(+el.neqR.value))); sync(); };
+el.neqN.oninput = () => {
+  el.neqR.value = String(Math.max(0, Math.min(1000, (1000 * Math.log(Math.max(1, +el.neqN.value) / 50)) / Math.log(1000))));
+  sync();
+};
+for (const k of ["expl", "burst", "h", "ws", "wd", "dl", "vs"] as const) el[k].addEventListener("input", sync);
+
+const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
+function select(s: Site) {
+  if (counting) return;
+  sel = s;
+  $("modal").hidden = false;
+  $("m-name").textContent = s.name;
+  $("m-meta").textContent = `${s.locality} · ${s.lat.toFixed(5)}°N, ${s.lon.toFixed(5)}°E`;
+  sync();
+  const gy = terrain.heightAt(s.x, s.z) * WU * VE;
+  goal.target.set(s.x * WU, gy, s.z * WU);
+  goal.pos.set(s.x * WU, gy + 38, s.z * WU + 52);
+  goal.on = true;
+}
+$("m-close").onclick = () => { if (!counting) { $("modal").hidden = true; sel = null; ringGroup.clear(); updateHud(); } };
+
+// ---- detonation -----------------------------------------------------------
+function setCounting(on: boolean) {
+  counting = on;
+  $<HTMLButtonElement>("go").disabled = on;
+  $("abort").hidden = !on;
+  $("count").hidden = !on;
+}
+$("go").onclick = () => {
+  if (!sel || counting) return;
+  let n = +el.dl.value;
+  sound.tick(); // unlocks audio inside a user gesture
+  if (n === 0) return explode();
+  setCounting(true);
+  $("count").textContent = String(n);
+  cdTimer = window.setInterval(() => {
+    n--;
+    if (n > 0) { $("count").textContent = String(n); sound.tick(n <= 3); return; }
+    clearInterval(cdTimer);
+    setCounting(false);
+    explode();
+  }, 1000);
+};
+$("abort").onclick = () => { clearInterval(cdTimer); setCounting(false); };
+
+function explode() {
+  if (!sel) return;
+  const inp = input(), res = computeBlast(inp), visual = +el.vs.value;
+  const cx = sel.x, cz = sel.z;
+  const w13 = Math.cbrt(res.tntKg);
+  const rv = res.crater.diameterM > 0 ? Math.max((res.crater.diameterM / 2) * visual, CELL * 0.9) : 0;
+  const scorch = Math.max(rv * 2.5, res.rings[0].radiusM);
+  const seeds = scorch > 0 ? terrain.carve(cx, cz, rv, rv * 0.3, scorch) : [];
+  removedCols += seeds.length;
+  const [wx, wz] = windMs();
+  debris.wind = { x: wx, z: wz };
+  debris.launch(seeds, cx, cz, w13);
+  detonated = true;
+  result = res;
+
+  const origin = worldPos(cx, terrain.heightAt(cx, cz) + inp.burstHeightM, cz);
+  const rMax = (res.rings[3].radiusM || 100) * 1.15;
+  const samples: [number, number][] = [];
+  for (let k = 0; k <= 40; k++) { const r = (rMax * k) / 40; samples.push([r, arrivalTimeS(inp, r)]); }
+  blast.start(origin, samples, res.fireballM, visual, [wx, wz]);
+
+  // camera shake + flash scaled by overpressure at the camera
+  const cm = new THREE.Vector3(camera.position.x / WU - cx, camera.position.y / (WU * VE), camera.position.z / WU - cz);
+  const dCam = Math.max(cm.length(), 1), psKPa = overpressureAtGround(inp, dCam) / 1000;
+  const trauma = Math.min(1, psKPa / 15) ** 0.7;
+  shake.add(dCam / 3000, 1.2 * trauma, 9, 0.9 + w13 * 0.03);
+  shake.add(arrivalTimeS(inp, dCam), 2.5 * trauma, 4.5, 0.6);
+  const f = $("flash");
+  f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
+  requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
+  sound.boom(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
+  updateHud();
+}
+
+$("reset").onclick = () => {
+  clearInterval(cdTimer); setCounting(false);
+  terrain.reset(); debris.clear(); blast.clear(); shake.clear();
+  detonated = false; removedCols = 0;
+  updateHud();
+};
+
+// ---- picking --------------------------------------------------------------
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let down = { x: 0, y: 0 };
+function setRay(e: PointerEvent | MouseEvent) {
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+}
+const hitSite = () => ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined;
+renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0) return;
+  setRay(e);
+  const s = hitSite();
+  if (s) return select(s);
+  if (!e.shiftKey) return;
+  const o = ray.ray.origin, d = ray.ray.direction;
+  const dm = new THREE.Vector3(d.x / WU, d.y / (WU * VE), d.z / WU).normalize();
+  const p = raycastHeightfield([o.x / WU, o.y / (WU * VE), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
+  if (!p || !terrain.isLand(p[0], p[2])) return;
+  const lon = LON0 + p[0] / 90_100, lat = LAT1 - p[2] / 110_950;
+  const s2: Site = { id: `custom-${Date.now()}`, name: "Custom site", locality: nearestLocality(p[0], p[2]).name, lat, lon, x: p[0], z: p[2], custom: true };
+  addMarker(s2);
+  select(s2);
+});
+const tip = $("tip");
+renderer.domElement.addEventListener("pointermove", (e) => {
+  setRay(e);
+  const s = hitSite();
+  tip.hidden = !s;
+  if (s) { tip.textContent = `${s.name} · ${s.locality}`; tip.style.left = e.clientX + "px"; tip.style.top = e.clientY + "px"; }
+  renderer.domElement.style.cursor = s ? "pointer" : "";
+});
+
+// ---- loop -----------------------------------------------------------------
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  blast.setViewport(innerHeight * renderer.getPixelRatio(), camera.fov);
+}
+addEventListener("resize", resize);
+resize();
+
+const clock = new THREE.Clock();
+let frames = 0, acc = 0;
+const fpsEl = $("fps");
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (goal.on) {
+    controls.target.lerp(goal.target, 0.06); camera.position.lerp(goal.pos, 0.06);
+    if (camera.position.distanceTo(goal.pos) < 0.5) goal.on = false;
+  }
+  controls.update();
+  debris.update(dt); blast.update(dt); shake.update(dt);
+  // marker size follows camera distance so beacons stay clickable when zoomed out
+  const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
+  markerRoot.children.forEach((m) => m.scale.setScalar(sc));
+  camera.position.add(shake.off);
+  renderer.render(scene, camera);
+  camera.position.sub(shake.off);
+  frames++; acc += dt;
+  if (acc >= 0.5) { fpsEl.textContent = `${Math.round(frames / acc)} fps`; frames = 0; acc = 0; }
+  requestAnimationFrame(loop);
+}
+sync();
+updateHud();
+loop();
