@@ -201,6 +201,7 @@ export class Shake {
       const a = e.amp * Math.exp(-s / e.tau), w = 2 * Math.PI * e.f * s;
       this.off.x += a * Math.sin(w); this.off.y += a * Math.sin(w * 1.31 + 1.7) * 0.8; this.off.z += a * Math.sin(w * 0.87 + 3.1);
     }
+    if (this.off.length() > 0.6) this.off.setLength(0.6); // cap stacked shakes (world units, 1 = one 40 m cell)
   }
 }
 

@@ -1,11 +1,36 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Impact, Shot, stepShot, Weapon } from "./sim/weapons.ts";
 import { Terrain, view, WU } from "./terrain.ts";
 
 const MAX_TRAIL = 500;
+const MODEL_SCALE = 3; // drawn 3x true size so rounds read at map scale (like the ships)
+
+// Low-poly munitions, unit diameter, nose toward +Z (Object3D.lookAt aims +Z). LEN = length / diameter.
+type Shape = "bomb" | "rocket" | "shell" | "mortar";
+const LEN: Record<Shape, number> = { bomb: 7, rocket: 14, shell: 4.5, mortar: 5 };
+const along = (g: THREE.BufferGeometry, z: number) => g.rotateX(Math.PI / 2).translate(0, 0, z);
+const fins = (span: number, chord: number, z: number) => [new THREE.BoxGeometry(span, 0.04, chord).translate(0, 0, z), new THREE.BoxGeometry(0.04, span, chord).translate(0, 0, z)];
+const strip = (g: THREE.BufferGeometry) => { g.deleteAttribute("uv"); return g.index ? g.toNonIndexed() : g; };
+function shape(s: Shape) {
+  const parts: THREE.BufferGeometry[] = [];
+  if (s === "bomb") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 4, 10), 0.5), along(new THREE.ConeGeometry(0.5, 1.8, 10), 3.4), along(new THREE.CylinderGeometry(0.5, 0.22, 1.2, 10), -2.1), ...fins(1.5, 0.9, -3));
+  else if (s === "rocket") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 11, 8), -0.5), along(new THREE.ConeGeometry(0.5, 2.5, 8), 6.25), ...fins(1.8, 1.3, -5.3));
+  else if (s === "shell") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 2.5, 10), -1), along(new THREE.ConeGeometry(0.5, 2, 10), 1.25));
+  else parts.push(along(new THREE.SphereGeometry(0.5, 10, 8).scale(1, 1.8, 1), 0.6), along(new THREE.CylinderGeometry(0.2, 0.2, 1.8, 6), -1.4), ...fins(1, 0.7, -2.2));
+  return mergeGeometries(parts.map(strip))!;
+}
+const SHAPES = Object.fromEntries((Object.keys(LEN) as Shape[]).map((s) => [s, shape(s)])) as Record<Shape, THREE.BufferGeometry>;
+const MATS: Record<Shape, THREE.Material> = {
+  bomb: new THREE.MeshLambertMaterial({ color: 0x5d6448 }), rocket: new THREE.MeshLambertMaterial({ color: 0xd8dcd8 }),
+  shell: new THREE.MeshLambertMaterial({ color: 0x8a7d48 }), mortar: new THREE.MeshLambertMaterial({ color: 0x4f5a3c }),
+};
+const FLAME = new THREE.ConeGeometry(0.45, 3, 8).rotateX(-Math.PI / 2).translate(0, 0, -7.5);
+const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+const shapeOf = (w: Weapon): Shape => (w.kind === "shell" ? (w.id.startsWith("mortar") ? "mortar" : "shell") : w.kind);
 export interface Hit extends Impact { aglM: number } // aglM > 0 only for proximity-fuzed airbursts
 
-interface P { w: Weapon; s: Shot; t: number; delay: number; fuzeAgl: number; mesh: THREE.Mesh; trail: THREE.Line; pts: Float32Array; n: number }
+interface P { w: Weapon; s: Shot; t: number; delay: number; fuzeAgl: number; mesh: THREE.Group; flame?: THREE.Mesh; len: number; trail: THREE.Line; pts: Float32Array; n: number }
 
 /** Flying munitions: fixed-step ballistics, glowing head + trail, calls onImpact once per round. */
 export class Projectiles {
@@ -14,18 +39,21 @@ export class Projectiles {
   timeScale = 1;
   onLaunch?: (w: Weapon) => void;
   private fading: { line: THREE.Line; life: number }[] = [];
-  private head = new THREE.SphereGeometry(0.12, 8, 6);
+  private look = new THREE.Vector3();
 
   constructor(private terrain: Terrain, private camera: THREE.Camera, private onImpact: (w: Weapon, hit: Hit) => void) {}
 
   launch(w: Weapon, s: Shot, o: { delay?: number; fuzeAgl?: number } = {}) {
-    const mesh = new THREE.Mesh(this.head, new THREE.MeshBasicMaterial({ color: w.kind === "bomb" ? 0xfff2c0 : 0xffa040 }));
+    const sh = shapeOf(w), mesh = new THREE.Group(), len = LEN[sh] * w.diameterM;
+    mesh.add(new THREE.Mesh(SHAPES[sh], MATS[sh]));
+    const flame = w.kind === "rocket" ? new THREE.Mesh(FLAME, FLAME_MAT) : undefined;
+    if (flame) mesh.add(flame);
     const pts = new Float32Array(MAX_TRAIL * 3), g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pts, 3)); g.setDrawRange(0, 0);
     const trail = new THREE.Line(g, new THREE.LineBasicMaterial({ color: w.kind === "bomb" ? 0xdddddd : 0xffb060, transparent: true, opacity: 0.8 }));
     trail.frustumCulled = false; mesh.visible = false;
     this.group.add(mesh, trail);
-    this.list.push({ w, s: { ...s }, t: 0, delay: o.delay ?? 0, fuzeAgl: o.fuzeAgl ?? 0, mesh, trail, pts, n: 0 });
+    this.list.push({ w, s: { ...s }, t: 0, delay: o.delay ?? 0, fuzeAgl: o.fuzeAgl ?? 0, mesh, flame, len, trail, pts, n: 0 });
   }
 
   /** Newest active projectile, for follow cameras. */
@@ -57,10 +85,14 @@ export class Projectiles {
       p.trail.geometry.setDrawRange(0, p.n);
       p.trail.geometry.getAttribute("position").needsUpdate = true;
       p.mesh.position.copy(wp);
-      p.mesh.scale.setScalar(Math.min(8, Math.max(1, this.camera.position.distanceTo(wp) / 60))); // stay visible at distance
+      // 3x true size, grown with distance so a round never shrinks below ~2.5% of the view distance
+      const worldLen = Math.max(p.len * WU * MODEL_SCALE, this.camera.position.distanceTo(wp) * 0.025);
+      p.mesh.scale.setScalar((worldLen / p.len) * p.w.diameterM);
+      p.mesh.lookAt(this.look.set(wp.x + p.s.vx, wp.y + p.s.vy * view.ve, wp.z + p.s.vz));
+      if (p.flame) p.flame.visible = p.t < (p.w.burnS ?? 0);
       if (hit) {
         this.list.splice(this.list.indexOf(p), 1);
-        this.group.remove(p.mesh); (p.mesh.material as THREE.Material).dispose();
+        this.group.remove(p.mesh); // geometry + materials are shared
         this.fading.push({ line: p.trail, life: 6 });
         this.onImpact(p.w, hit);
       }

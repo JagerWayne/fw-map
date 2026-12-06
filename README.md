@@ -16,7 +16,7 @@ Shift+click the terrain to place a custom site.
 ## Weapons, ships & flight
 - **Weapons panel** (bottom-left): guns & mortars (81/120 mm mortar, 105/155 mm, 127 mm naval), rockets & missiles (Hydra 70, Hellfire, Maverick) and bombs (Mk 81–84, GBU-39, Grand Slam, MOAB). Press *Aim & fire* and tap the map. Rounds fly a drag-affected ballistic path and detonate through the same blast model.
 - **Ships**: five vessels sail around the islands. Blast overpressure damages and sinks them; *Strike ship* fires at the nearest one with target lead.
-- **✈ Fly**: arcade flight sim with an impact pipper. **Assist** (G, on by default) levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground. H shows all controls and rebinding (keyboard, mouse, gamepad).
+- **✈ Fly**: arcade flight sim with an impact pipper. **Assist** (G, on by default) levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground; turn it off with the ASSIST button (touch) or in the H panel. H shows all controls and rebinding (keyboard, mouse, gamepad).
 - **Phones**: on-screen stick + THR/FIRE/WPN/CAM buttons in flight, bottom-sheet panels, long-press for a custom site, Low quality by default.
 - **Sound**: synthesized launch, whistle, engine, warning and blast sounds; mute button top-left.
 - **Quality**: Low = 80 m columns (half resolution); saved in localStorage.

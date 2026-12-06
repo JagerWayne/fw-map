@@ -95,9 +95,11 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
   /** Easy-mode helpers layered on the pilot's demands. */
   function assist(cmd: { pitch: number; roll: number; throttleRate: number }) {
     const roll = ac.rollDeg, agl = ac.pos.y - hf(ac.pos.x, ac.pos.z), C = THREE.MathUtils.clamp;
-    if (Math.abs(cmd.roll) < 0.05) cmd.roll = C(-roll / 25, -0.7, 0.7); // wings level when hands-off
-    else if (Math.abs(roll) > 65 && Math.sign(cmd.roll) === Math.sign(roll)) cmd.roll = 0; // bank limit
-    if (Math.abs(cmd.pitch) < 0.05 && Math.abs(roll) < 35) cmd.pitch = C(-ac.pitchDeg / 15, -0.5, 0.5); // back to the horizon
+    // auto-level fades out smoothly as the stick moves (full help at centre, none past 30%), so there is no snap
+    const hr = C(1 - Math.abs(cmd.roll) / 0.3, 0, 1), hp = C(1 - Math.abs(cmd.pitch) / 0.3, 0, 1) * C((35 - Math.abs(roll)) / 15, 0, 1);
+    cmd.roll += (C(-roll / 25, -0.7, 0.7) - cmd.roll) * hr; // wings level
+    if (Math.abs(roll) > 65 && Math.sign(cmd.roll) === Math.sign(roll)) cmd.roll = 0; // bank limit
+    cmd.pitch += (C(-ac.pitchDeg / 15, -0.5, 0.5) - cmd.pitch) * hp; // back to the horizon
     if (ac.speed < STALL_MS + 18) cmd.throttleRate = 1;
     if (agl < 120 && ac.forward.y < 0) cmd.pitch = Math.max(cmd.pitch, 0.8); // ground avoidance (ignores stick)
   }
@@ -119,7 +121,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     } else if (!crashed) {
       camPos.lerp(tmp.copy(ac.pos).addScaledVector(f, -130).addScaledVector(u, 35).multiplyScalar(WU), k);
       lookAt.copy(ac.pos).addScaledVector(f, 120).multiplyScalar(WU);
-      ctx.camera.up.lerp(u, 0.12).normalize();
+      ctx.camera.up.lerp(u, 1 - Math.exp(-4 * dt)).normalize(); // frame-rate independent horizon follow
     }
     ctx.camera.position.copy(camPos);
     ctx.camera.lookAt(lookAt);

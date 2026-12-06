@@ -33,6 +33,8 @@ export class Input {
   /** Easy mode: wings level and nose to the horizon when hands-off, bank limit, auto-throttle near stall, ground avoidance. */
   assist = localStorage.getItem("fw-map.assist") !== "0";
   readonly touch = { pitch: 0, roll: 0, thr: 0, fire: false };
+  private touchActive = false;
+  private assistBtn?: HTMLElement;
   bindings: Record<Action, string[]>;
   private held = new Set<string>();
   private edge = new Set<Action>();
@@ -83,11 +85,9 @@ export class Input {
 
   /** Smoothed control demands for this frame; call once per frame while flying. */
   read(dt: number): FlightInput {
-    // ease toward the demand: 6 units/s pushing out, 10 units/s returning to centre
-    const ramp = (cur: number, target: number) => {
-      const r = (Math.abs(target) > Math.abs(cur) ? 6 : 10) * dt;
-      return cur + Math.max(-r, Math.min(r, target - cur));
-    };
+    // frame-rate independent smoothing; softer while the touch stick is in use
+    const k = 1 - Math.exp(-dt * (this.touchActive ? 5 : 8));
+    const ramp = (cur: number, target: number) => cur + (target - cur) * k;
     const axis = (pos: Action, neg: Action) => (this.isHeld(pos) ? 1 : 0) - (this.isHeld(neg) ? 1 : 0);
     let pitch = axis("pitchUp", "pitchDown"), roll = axis("rollRight", "rollLeft"), yaw = axis("yawRight", "yawLeft");
     let thr = axis("throttleUp", "throttleDown") + this.touch.thr;
@@ -107,7 +107,7 @@ export class Input {
     if (this.mouseOn) { roll += dead(this.mouse.x, 0.06); pitch += dead(this.mouse.y, 0.06); }
     if (this.pressed("mouse")) { this.mouseOn = !this.mouseOn; }
     if (this.pressed("invert")) this.invert = !this.invert;
-    if (this.pressed("assist")) { this.assist = !this.assist; localStorage.setItem("fw-map.assist", this.assist ? "1" : "0"); this.onChange?.(); }
+    if (this.pressed("assist")) { this.assist = !this.assist; localStorage.setItem("fw-map.assist", this.assist ? "1" : "0"); this.onChange?.(); this.assistBtn?.classList.toggle("on", this.assist); }
     const clamp = (v: number) => Math.max(-1, Math.min(1, v));
     this.sm.pitch = ramp(this.sm.pitch, clamp(pitch) * (this.invert ? -1 : 1));
     this.sm.roll = ramp(this.sm.roll, clamp(roll));
@@ -121,17 +121,24 @@ export class Input {
     root.id = "touch"; root.hidden = true;
     root.innerHTML = `<div id="t-stick"><div id="t-knob"></div></div>
       <div id="t-btns"><button data-hold="thrUp">THR +</button><button data-hold="fire" class="fire">FIRE</button>
-      <button data-hold="thrDown">THR −</button><button data-tap="nextWeapon">WPN</button><button data-tap="camera">CAM</button><button data-tap="help">?</button></div>`;
+      <button data-hold="thrDown">THR −</button><button data-tap="nextWeapon">WPN</button><button data-tap="camera">CAM</button><button data-tap="help">?</button>
+      <button data-tap="assist" class="assist">ASSIST</button></div>`;
+    this.assistBtn = root.querySelector<HTMLElement>(".assist")!; this.assistBtn.classList.toggle("on", this.assist);
     const stick = root.querySelector<HTMLElement>("#t-stick")!, knob = root.querySelector<HTMLElement>("#t-knob")!, R = 55;
-    let id = -1, ox = 0, oy = 0;
+    const curve = (v: number) => 0.3 * v + 0.7 * v * v * v; // fine control near centre, full authority at the edge
+    let id = -1, ox = 0, oy = 0, cx = 0, cy = 0;
     const set = (dx: number, dy: number) => {
       const m = Math.hypot(dx, dy), k = m > R ? R / m : 1;
-      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
-      this.touch.roll = dead((dx * k) / R, 0.08); this.touch.pitch = dead((dy * k) / R, 0.08);
+      knob.style.transform = `translate(${cx + dx * k}px, ${cy + dy * k}px)`;
+      this.touch.roll = curve(dead((dx * k) / R, 0.06)); this.touch.pitch = curve(dead((dy * k) / R, 0.06));
     };
-    stick.addEventListener("pointerdown", (e) => { id = e.pointerId; stick.setPointerCapture(id); const r = stick.getBoundingClientRect(); ox = r.left + r.width / 2; oy = r.top + r.height / 2; set(e.clientX - ox, e.clientY - oy); });
+    // floating stick: neutral is wherever the thumb lands, so the first touch never jerks the aircraft
+    stick.addEventListener("pointerdown", (e) => {
+      id = e.pointerId; stick.setPointerCapture(id); this.touchActive = true;
+      const r = stick.getBoundingClientRect(); ox = e.clientX; oy = e.clientY; cx = ox - (r.left + r.width / 2); cy = oy - (r.top + r.height / 2); set(0, 0);
+    });
     stick.addEventListener("pointermove", (e) => { if (e.pointerId === id) set(e.clientX - ox, e.clientY - oy); });
-    const end = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; set(0, 0); } };
+    const end = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; cx = cy = 0; set(0, 0); this.touchActive = false; } };
     stick.addEventListener("pointerup", end); stick.addEventListener("pointercancel", end);
     const hold = (name: string, on: boolean) => {
       if (name === "fire") { this.touch.fire = on; if (on) this.tap("fire"); }
@@ -161,12 +168,13 @@ export class Input {
         <b>Touch:</b> left stick steers (pull down = nose up) · THR +/− · FIRE · WPN · CAM.<br>
         <b>Assist (G, off):</b> levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground.<br>
         <b>Mouse flight (M):</b> mouse position relative to the screen centre steers like a stick. <b>I</b> inverts pitch.</p>
-        <div class="row"><button data-act="reset">Reset to defaults</button></div>`;
+        <div class="row"><button data-act="assist">Assist: ${this.assist ? "ON" : "OFF"}</button><button data-act="reset">Reset to defaults</button></div>`;
     };
     root.addEventListener("click", (e) => {
       const t = e.target as HTMLElement;
       if (t.dataset.rebind) { this.startRebind(t.dataset.rebind as Action); }
       else if (t.dataset.act === "reset") this.resetBindings();
+      else if (t.dataset.act === "assist") this.edge.add("assist");
       else if (t.dataset.act === "close") root.hidden = true;
     });
     this.onChange = render;

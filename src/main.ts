@@ -95,7 +95,7 @@ const ringVisible = [true, true, true, true];
 const el = {
   neqR: $<HTMLInputElement>("neq-r"), neqN: $<HTMLInputElement>("neq-n"), expl: $<HTMLSelectElement>("expl"),
   burst: $<HTMLSelectElement>("burst"), h: $<HTMLInputElement>("h-n"), ws: $<HTMLInputElement>("ws"),
-  wd: $<HTMLInputElement>("wd"), dl: $<HTMLInputElement>("dl"), vs: $<HTMLInputElement>("vs"),
+  wd: $<HTMLInputElement>("wd"), dl: $<HTMLInputElement>("dl"), vs: $<HTMLInputElement>("vs"), sk: $<HTMLInputElement>("sk"),
 };
 for (const [id, v] of Object.entries(EXPLOSIVES)) el.expl.add(new Option(`${v.label} (RE ${v.re})`, id));
 el.expl.value = "perchlorate";
@@ -178,7 +178,8 @@ $("hud-t").onclick = () => { $("hud").classList.toggle("collapsed"); hudLabel();
 // ---- modal ----------------------------------------------------------------
 const sync = () => {
   $("ws-v").textContent = el.ws.value; $("wd-v").textContent = el.wd.value;
-  $("dl-v").textContent = el.dl.value; $("vs-v").textContent = el.vs.value;
+  $("dl-v").textContent = el.dl.value; $("vs-v").textContent = el.vs.value; $("sk-v").textContent = el.sk.value;
+  localStorage.setItem("fw-map.shake", el.sk.value);
   $("h-row").hidden = el.burst.value !== "air";
   $("re-val").textContent = `RE ${EXPLOSIVES[el.expl.value as ExplosiveId].re}`;
   if (sel) updateHud();
@@ -189,7 +190,8 @@ el.neqN.oninput = () => {
   el.neqR.value = String(Math.max(0, Math.min(1000, (1000 * Math.log(Math.max(1, +el.neqN.value) / 50)) / Math.log(1000))));
   sync();
 };
-for (const k of ["expl", "burst", "h", "ws", "wd", "dl", "vs"] as const) el[k].addEventListener("input", sync);
+for (const k of ["expl", "burst", "h", "ws", "wd", "dl", "vs", "sk"] as const) el[k].addEventListener("input", sync);
+el.sk.value = localStorage.getItem("fw-map.shake") ?? "40";
 
 const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
 function select(s: Site) {
@@ -259,9 +261,10 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   // camera shake + flash scaled by overpressure at the camera
   const cm = new THREE.Vector3(camera.position.x / WU - cx, camera.position.y / (WU * view.ve), camera.position.z / WU - cz);
   const dCam = Math.max(cm.length(), 1), psKPa = overpressureAtGround(inp, dCam) / 1000;
-  const trauma = Math.min(1, psKPa / 15) ** 0.7;
-  shake.add(dCam / 3000, 1.2 * trauma, 9, 0.9 + w13 * 0.03);
-  shake.add(arrivalTimeS(inp, dCam), 2.5 * trauma, 4.5, 0.6);
+  const trauma = Math.min(1, psKPa / 40) ** 0.7;
+  const sk = (+el.sk.value / 100) * (flight.active ? 0.5 : 1); // user setting; flight halves it
+  shake.add(dCam / 3000, 0.5 * trauma * sk, 9, 0.9 + w13 * 0.03);
+  shake.add(arrivalTimeS(inp, dCam), 1.0 * trauma * sk, 4.5, 0.6);
   const f = $("flash");
   f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });

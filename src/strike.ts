@@ -117,7 +117,8 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
     strikeAt(p[0], p[2]);
   });
 
-  const follow = new THREE.Vector3(), want = new THREE.Vector3(), vdir = new THREE.Vector3();
+  const follow = new THREE.Vector3(), want = new THREE.Vector3(), vdir = new THREE.Vector3(), side = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0), UP_OFF = new THREE.Vector3(0, 0.6, 0);
   return {
     get armed() { return armed; },
     /** Follow camera: trails the newest round until it lands. */
@@ -126,7 +127,8 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
       if (!p || !$<HTMLInputElement>("st-fol").checked) return;
       projectiles.worldPos(p, follow);
       vdir.set(p.s.vx, p.s.vy * view.ve, p.s.vz).normalize();
-      want.copy(follow).addScaledVector(vdir, -22).add(new THREE.Vector3(0, 7, 0));
+      side.crossVectors(vdir, UP).normalize();
+      want.copy(follow).addScaledVector(vdir, -2.2).addScaledVector(side, 1.6).add(UP_OFF); // behind and to the side: shows the round in profile
       const k = 1 - Math.exp(-4 * dt);
       ctx.camera.position.lerp(want, k); ctx.controls.target.lerp(follow, k);
     },

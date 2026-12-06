@@ -78,3 +78,5 @@ button.danger { background: #a3221a; border-color: #d4473d; font-weight: 700; fl
   #t-btns { grid-template-columns: repeat(3, 54px); gap: 6px; }
   #t-btns button { height: 50px; padding: 4px; font-size: 12px; }
 }
+#t-btns .assist { grid-column: 1 / -1; height: 40px; opacity: .7; }
+#t-btns .assist.on { background: #2f7a4acc; border-color: #7dffa0; opacity: 1; }
