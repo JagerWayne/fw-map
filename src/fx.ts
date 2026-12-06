@@ -1,7 +1,11 @@
 import * as THREE from "three";
 import { VE, WU } from "./terrain.ts";
 
-/** Expanding shock shell + fireball + flash light + rising smoke puffs, all in world units. */
+/** Smoke/dust drift is time-lapsed so a few m/s of wind visibly shears the plume within ~30 s. */
+const WIND_TIMELAPSE = 12;
+const N_CAP = 380, N_STEM = 620, N = N_CAP + N_STEM + 160; // cap puffs, stem puffs, ground dust
+
+/** Expanding shock shell + fireball + flash light + buoyant wind-sheared smoke plume, all in world units. */
 export class Blast {
   group = new THREE.Group();
   private shell = new THREE.Mesh(
@@ -14,30 +18,44 @@ export class Blast {
   );
   private light = new THREE.PointLight(0xffd9a0, 0, 0, 1.5);
   private smoke: THREE.Points;
-  private N = 400;
-  private pp: Float32Array; private pv: Float32Array; private ps: Float32Array; private pa: Float32Array; private ph: Float32Array;
-  private uScale = { value: 800 };
+  private pp = new Float32Array(N * 3); private pv = new Float32Array(N * 3);
+  private ps = new Float32Array(N); private pa = new Float32Array(N); private ph = new Float32Array(N);
+  private pk = new Float32Array(N); private pseed = new Float32Array(N);
+  private pb = new Float32Array(N); private pl = new Float32Array(N); private born = new Uint8Array(N);
+  private uScale = { value: 800 }; private uTop = { value: 10 };
   private t = -1;
-  private o = new THREE.Vector3();
   private rMax = 1; private fire = 1; private arrival: [number, number][] = [];
-  private wind = new THREE.Vector3();
+  private wind = new THREE.Vector2(); // world units/s at full wind (already time-lapsed)
 
   constructor() {
-    this.pp = new Float32Array(this.N * 3); this.pv = new Float32Array(this.N * 3);
-    this.ps = new Float32Array(this.N); this.pa = new Float32Array(this.N); this.ph = new Float32Array(this.N);
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(this.pp, 3));
     g.setAttribute("aSize", new THREE.BufferAttribute(this.ps, 1));
     g.setAttribute("aAlpha", new THREE.BufferAttribute(this.pa, 1));
     g.setAttribute("aHeat", new THREE.BufferAttribute(this.ph, 1));
+    g.setAttribute("aKind", new THREE.BufferAttribute(this.pk, 1));
+    g.setAttribute("aSeed", new THREE.BufferAttribute(this.pseed, 1));
     this.smoke = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { uScale: this.uScale },
-      vertexShader: `attribute float aSize; attribute float aAlpha; attribute float aHeat; uniform float uScale;
-        varying float vA; varying float vH;
-        void main(){ vA=aAlpha; vH=aHeat; vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=aSize*uScale/-mv.z; gl_Position=projectionMatrix*mv; }`,
-      fragmentShader: `varying float vA; varying float vH;
-        void main(){ float d=length(gl_PointCoord-.5); float a=smoothstep(.5,.1,d)*vA; if(a<.01) discard;
-          gl_FragColor=vec4(mix(vec3(.22),vec3(1.,.55,.15),vH),a); }`,
+      transparent: true, depthWrite: false, uniforms: { uScale: this.uScale, uTop: this.uTop },
+      vertexShader: `attribute float aSize; attribute float aAlpha; attribute float aHeat; attribute float aKind; attribute float aSeed;
+        uniform float uScale; uniform float uTop;
+        varying float vA; varying float vH; varying float vK; varying float vS; varying float vY;
+        void main(){ vA=aAlpha; vH=aHeat; vK=aKind; vS=aSeed; vY=clamp(position.y/uTop,0.,1.);
+          vec4 mv=modelViewMatrix*vec4(position,1.); gl_PointSize=min(aSize*uScale/-mv.z,500.); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `varying float vA; varying float vH; varying float vK; varying float vS; varying float vY;
+        float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+        float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+          return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y); }
+        void main(){
+          vec2 c=gl_PointCoord-.5; float d=length(c)*2.;
+          float nz=vn(c*5.+vS*40.)*.6+vn(c*11.+vS*13.)*.4;
+          float a=smoothstep(1.,.15,d+(nz-.5)*.6)*vA; if(a<.01) discard;
+          float lit=clamp(.5-c.y+(nz-.5)*.4,0.,1.);              // lit from above, billowy self-shadow
+          vec3 smoke=mix(vec3(.13,.12,.12),vec3(.66,.64,.62),lit*.65+vY*.35);
+          vec3 dust=mix(vec3(.38,.31,.22),vec3(.72,.62,.46),lit);
+          vec3 col=mix(smoke,dust,vK);
+          col=mix(col,vec3(1.,.52,.14)*(1.2-d*.5),vH*(1.-d*.5));    // fire glow fades as the puff cools
+          gl_FragColor=vec4(col,a); }`,
     }));
     this.smoke.frustumCulled = false;
     this.group.add(this.shell, this.ball, this.light, this.smoke);
@@ -48,20 +66,43 @@ export class Blast {
 
   /**
    * originWorld: ground point. arrival: [radiusM, seconds] samples for the shock front. visual: exaggeration multiplier.
-   * windMs: wind velocity (m/s) for smoke drift.
+   * windMs: wind velocity (m/s) the plume is carried by (x east, z south).
    */
   start(originWorld: THREE.Vector3, arrival: [number, number][], fireballM: number, visual: number, windMs: [number, number]) {
-    this.o.copy(originWorld); this.group.position.copy(originWorld);
+    this.group.position.copy(originWorld);
     this.arrival = arrival; this.rMax = arrival[arrival.length - 1][0] * WU;
-    this.fire = Math.max(fireballM * WU * visual, 1.2);
-    this.wind.set(windMs[0] * WU * 4, 0, windMs[1] * WU * 4); // drift sped up for readability
-    for (let i = 0; i < this.N; i++) {
-      const a = Math.random() * 6.283, r = Math.random() * this.fire * 0.6;
-      this.pp.set([Math.cos(a) * r, Math.random() * this.fire, Math.sin(a) * r], i * 3);
-      this.pv.set([Math.cos(a) * 0.4, 1.5 + Math.random() * 3.5, Math.sin(a) * 0.4], i * 3);
-      this.ps[i] = this.fire * (0.5 + Math.random() * 0.8); this.pa[i] = 0.9; this.ph[i] = 1;
+    this.fire = Math.max(fireballM * WU * Math.sqrt(visual), 1.2); // sqrt: plume grows slower than the crater exaggeration
+    this.uTop.value = this.fire * 6;
+    this.wind.set(windMs[0] * WU * WIND_TIMELAPSE, windMs[1] * WU * WIND_TIMELAPSE);
+    for (let i = 0; i < N; i++) {
+      this.born[i] = 0; this.pa[i] = 0; this.pseed[i] = Math.random();
+      if (i < N_CAP) { this.pk[i] = 0; this.pb[i] = Math.random() * 0.5; }
+      else if (i < N_CAP + N_STEM) { this.pk[i] = 0; this.pb[i] = 0.3 + ((i - N_CAP) / N_STEM) * 7; } // stem keeps feeding the column
+      else { this.pk[i] = 1; this.pb[i] = Math.random() * 1.2; }
     }
     this.t = 0; this.group.visible = true;
+  }
+
+  private spawn(i: number) {
+    const f = this.fire, k = i * 3, a = Math.random() * 6.283, u = Math.random();
+    this.born[i] = 1; this.ph[i] = 1;
+    if (i < N_CAP) { // fireball puffs that become the mushroom cap
+      const r = f * 0.7 * Math.cbrt(u), e = Math.acos(2 * Math.random() - 1);
+      this.pp.set([Math.cos(a) * Math.sin(e) * r, f * (0.8 + 0.6 * Math.cos(e)), Math.sin(a) * Math.sin(e) * r], k);
+      this.pv.set([Math.cos(a) * f * 0.35, f * (1.3 + Math.random() * 1.2), Math.sin(a) * f * 0.35], k);
+      this.ps[i] = f * (1.0 + Math.random() * 0.8); this.pl[i] = 32 + Math.random() * 16;
+    } else if (i < N_CAP + N_STEM) { // dirty stem drawn up behind the cap
+      const r = f * 0.3 * Math.sqrt(u);
+      this.pp.set([Math.cos(a) * r, 0.1, Math.sin(a) * r], k);
+      this.pv.set([Math.cos(a) * f * 0.1, f * (0.9 + Math.random() * 1.0), Math.sin(a) * f * 0.1], k);
+      this.ps[i] = f * (0.5 + Math.random() * 0.5); this.pl[i] = 26 + Math.random() * 14;
+    } else { // ground-hugging dust ring thrown out by the shock
+      const r = f * 0.5;
+      this.pp.set([Math.cos(a) * r, 0.15, Math.sin(a) * r], k);
+      const s = f * (1.5 + Math.random() * 2.5);
+      this.pv.set([Math.cos(a) * s, f * 0.15 * Math.random(), Math.sin(a) * s], k);
+      this.ps[i] = f * (0.6 + Math.random() * 0.5); this.pl[i] = 12 + Math.random() * 8;
+    }
   }
 
   private radiusAt(t: number) {
@@ -77,23 +118,49 @@ export class Blast {
   update(dt: number) {
     if (this.t < 0) return;
     this.t += dt;
-    const t = this.t, tEnd = this.arrival[this.arrival.length - 1][1];
+    const t = this.t, tEnd = this.arrival[this.arrival.length - 1][1], f = this.fire, hmax = f * 6;
     const r = this.radiusAt(t) * WU;
     this.shell.scale.set(r, r * 0.6, r);
     (this.shell.material as THREE.MeshBasicMaterial).opacity = t > tEnd ? 0 : 0.18 * (1 - r / (this.rMax * 1.05));
     const fb = Math.min(1, t / 0.6), fade = Math.max(0, 1 - t / 5);
-    this.ball.scale.setScalar(this.fire * (0.3 + 0.7 * fb) * (1 + 0.2 * t));
+    this.ball.scale.setScalar(f * (0.3 + 0.7 * fb) * (1 + 0.2 * t));
     (this.ball.material as THREE.MeshBasicMaterial).opacity = 0.9 * fade;
-    this.light.position.y = this.fire; this.light.distance = this.fire * 30;
-    this.light.intensity = 4000 * this.fire * this.fire * Math.exp(-t * 3);
-    for (let i = 0; i < this.N; i++) {
-      const k = i * 3;
-      this.pp[k] += (this.pv[k] + this.wind.x) * dt; this.pp[k + 1] += this.pv[k + 1] * dt * (1 + this.fire * 0.15); this.pp[k + 2] += (this.pv[k + 2] + this.wind.z) * dt;
-      this.ps[i] *= 1 + 0.25 * dt; this.ph[i] = Math.max(0, this.ph[i] - dt * 0.5); this.pa[i] = Math.max(0, 0.9 - t / 28);
+    this.light.position.y = f; this.light.distance = f * 30;
+    this.light.intensity = 4000 * f * f * Math.exp(-t * 3);
+
+    const drag = Math.exp(-0.45 * dt), dustDrag = Math.exp(-1.3 * dt);
+    for (let i = 0; i < N; i++) {
+      const age = t - this.pb[i];
+      if (age < 0) continue;
+      if (!this.born[i]) this.spawn(i);
+      const k = i * 3, dust = this.pk[i] > 0.5, seed = this.pseed[i] * 40;
+      const y = this.pp[k + 1];
+      if (dust) {
+        this.pv[k] *= dustDrag; this.pv[k + 2] *= dustDrag; this.pv[k + 1] = Math.max(0, this.pv[k + 1] * dustDrag - 0.05 * f * dt);
+      } else {
+        // buoyancy fades toward the stabilisation height, then the cloud spreads sideways (anvil)
+        this.pv[k + 1] = this.pv[k + 1] * drag + f * 0.55 * Math.max(0, 1 - y / hmax) * dt;
+        if (y > hmax * 0.8) {
+          const hx = this.pp[k], hz = this.pp[k + 2], hl = Math.hypot(hx, hz) + 1e-3;
+          this.pv[k] += (hx / hl) * f * 0.12 * dt; this.pv[k + 2] += (hz / hl) * f * 0.12 * dt;
+        }
+        // turbulent billowing
+        this.pv[k] += Math.sin(t * 0.9 + seed + y * 0.6) * f * 0.3 * dt;
+        this.pv[k + 2] += Math.cos(t * 0.8 + seed * 1.7 + y * 0.5) * f * 0.3 * dt;
+      }
+      // wind shear: the column bends downwind, stronger higher up
+      const shear = dust ? 0.5 : 0.3 + 0.7 * Math.min(1, Math.max(0, y) / hmax);
+      this.pp[k] += (this.pv[k] + this.wind.x * shear) * dt;
+      this.pp[k + 1] += this.pv[k + 1] * dt;
+      this.pp[k + 2] += (this.pv[k + 2] + this.wind.y * shear) * dt;
+      this.ps[i] = Math.min(this.ps[i] * (1 + (dust ? 0.3 : 0.17) * dt), f * 6);
+      this.ph[i] = Math.max(0, 1 - age / (dust ? 0.8 : 3.5));
+      const life = this.pl[i], fin = Math.min(1, age / 0.6), fout = Math.min(1, Math.max(0, (life - age) / (life * 0.5)));
+      this.pa[i] = (dust ? 0.5 : 0.78) * fin * fout;
     }
     const g = this.smoke.geometry;
-    for (const n of ["position", "aSize", "aAlpha", "aHeat"]) g.getAttribute(n).needsUpdate = true;
-    if (t > 30) this.clear();
+    for (const n of ["position", "aSize", "aAlpha", "aHeat", "aKind", "aSeed"]) g.getAttribute(n).needsUpdate = true;
+    if (t > 8 + 50) this.clear();
   }
 
   clear() { this.t = -1; this.group.visible = false; this.light.intensity = 0; }
