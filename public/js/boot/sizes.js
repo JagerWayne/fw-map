@@ -1,0 +1,1 @@
+self.APP_SIZES = {};

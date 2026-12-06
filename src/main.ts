@@ -93,6 +93,12 @@ function addMarker(s: Site) {
   markerRoot.add(g);
 }
 sites.forEach(addMarker);
+// fireworks-factory beacons: hidden unless switched on in Settings (saved)
+const showFw = $<HTMLInputElement>("show-fw");
+showFw.checked = localStorage.getItem("fw-map.factories") === "1";
+const syncFw = () => markerRoot.children.forEach((m) => { if (m.userData.site) m.visible = showFw.checked; });
+showFw.onchange = () => { localStorage.setItem("fw-map.factories", showFw.checked ? "1" : "0"); syncFw(); };
+syncFw();
 /** Target reticle: one orange ring + pole that moves to the picked place (beacon or any spot). */
 const reticle = new THREE.Group();
 {
@@ -221,10 +227,6 @@ const sync = () => {
 };
 const slToKg = (v: number) => 50 * Math.pow(1000, v / 1000);
 el.neqR.oninput = () => { el.neqN.value = String(Math.round(slToKg(+el.neqR.value))); sync(); };
-// gas cylinder presets: LPG + the cylinder's fill; any other amount is a custom size
-for (const b of document.querySelectorAll<HTMLElement>("#presets [data-kg]")) b.onclick = () => {
-  el.expl.value = "lpg"; el.neqN.value = b.dataset.kg!; el.neqN.dispatchEvent(new Event("input"));
-};
 el.neqN.oninput = () => {
   el.neqR.value = String(Math.max(0, Math.min(1000, (1000 * Math.log(Math.max(1, +el.neqN.value) / 50)) / Math.log(1000))));
   sync();
@@ -347,7 +349,7 @@ function setRay(e: PointerEvent | MouseEvent) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
 }
-const hitSite = () => ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined;
+const hitSite = () => (showFw.checked ? ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined : undefined); // hidden beacons can't be tapped
 renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
 let lastTap = { t: 0, x: 0, y: 0 };
 /** Fly the orbit camera toward the terrain under (x, y), halving the distance. */

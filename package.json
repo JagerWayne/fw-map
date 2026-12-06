@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node tools/pwa-files.mjs",
     "preview": "vite preview",
     "test": "node src/sim/blastPhysics.test.ts && node src/sim/weapons.test.ts",
     "extract": "node scripts/extract.mjs",
     "terrain": "node scripts/build-terrain.mjs",
-    "towns": "node scripts/build-towns.mjs"
+    "towns": "node scripts/build-towns.mjs",
+    "icons": "python tools/make-icons.py"
   },
   "dependencies": {
     "three": "^0.187.0"

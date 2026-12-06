@@ -13,7 +13,7 @@ npm run build
 
 ## Layout
 - **Top bar**: Map · Fly modes, settings (☰) and sound.
-- **Attack in steps**: (1) tap anywhere on the map, land or sea, or a red beacon; (2) choose *Explode* or *Weapon*; (3) Explode: explosive type (incl. 12 / 24 kg LPG gas cylinder presets), quantity, countdown; Weapon: munition. Less-used settings sit under *Extra*. *Ready* tucks the panel away and shows the floating Detonate / Fire button; after that, a tap just moves the target, so you can tap, fire, tap, fire.
+- **Attack in steps**: (1) tap anywhere on the map, land or sea, or a red beacon; (2) choose *Explode* or *Weapon*; (3) Explode: explosive type (incl. LPG gas cylinder: 12 kg, 24 kg or any amount), quantity, countdown; Weapon: munition. Less-used settings sit under *Extra*. *Ready* tucks the panel away and shows the floating Detonate / Fire button; after that, a tap just moves the target, so you can tap, fire, tap, fire.
 - **Panel** with tabs Attack · Results · Settings (wind lives in Settings). On phones it is a bottom sheet (drag or tap the handle: peek / half / full) and tucks away on its own when something explodes, so the view stays clear; the summary line shows the headline numbers. On desktop it docks on the left.
 - **Floating button**: Detonate or Fire (and Abort during the countdown).
 - **Camera**: drag to orbit, pinch / wheel to zoom, two fingers / right-drag to pan, double-tap / double-click to zoom in. In flight, drag the screen to look around the aircraft, pinch to change distance, double-tap to recentre.
@@ -30,6 +30,17 @@ npm run build
 ## Look
 
 Pixel-art style: the scene renders at reduced resolution, 1× to 4× chunky pixels (Settings → Pixel size), with toon lighting, dark outlines at depth edges and dithered colour steps. Lush green islands with sand rims, woods and white-walled towns; the sea shades from surf to deep blue with drifting wave flecks; clouds drift with the wind and cast shadows. Flight cameras (C): chase, pixel cockpit with instruments and moving map, overhead, weapon.
+
+## Install (PWA)
+Open the page and use **Install app** (Chrome, Edge, Android) from the title menu or Settings. On iPhone / iPad: Share, then *Add to Home Screen*. After the first visit it works offline; **Check for updates** in Settings downloads a new release with a progress bar. **Share game** shows the link and a QR code.
+
+## Releasing
+1. Change files.
+2. `npm run build` (generates the offline file list `dist/js/boot/files.js` and `sizes.js` from the build); `node tools/check-deps.mjs` to see if libraries are behind.
+3. Bump `APP_VERSION` in `public/js/boot/version.js` (the only version number; it names the cache).
+4. Push: Pages builds and deploys in about a minute. Never rename a cache by hand.
+
+Icons: `npm run icons` redraws `public/icons/` (needs Python + Pillow).
 
 ## Data
 - Factory sites: Government of Malta fireworks-factories register (data.gov.mt), via SafeZone Malta. Refresh with `npm run extract` (see `scripts/extract.mjs`).
