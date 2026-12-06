@@ -28,7 +28,7 @@ export interface FlightInput { pitch: number; roll: number; yaw: number; throttl
 /** Keyboard + gamepad + optional mouse flight input. Only listens while `enabled`. */
 export class Input {
   enabled = false;
-  invert = false;
+  invert = true;
   mouseOn = false;
   /** Easy mode: wings level and nose to the horizon when hands-off, bank limit, auto-throttle near stall, ground avoidance. */
   assist = localStorage.getItem("fw-map.assist") !== "0";

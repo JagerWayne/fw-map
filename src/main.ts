@@ -92,7 +92,7 @@ function addMarker(s: Site) {
 sites.forEach(addMarker);
 // fireworks-factory beacons: hidden unless switched on in Settings (saved)
 const showFw = $<HTMLInputElement>("show-fw");
-showFw.checked = localStorage.getItem("fw-map.factories") === "1";
+showFw.checked = localStorage.getItem("fw-map.factories") !== "0";
 const syncFw = () => markerRoot.children.forEach((m) => { if (m.userData.site) m.visible = showFw.checked; });
 showFw.onchange = () => { localStorage.setItem("fw-map.factories", showFw.checked ? "1" : "0"); syncFw(); };
 syncFw();
