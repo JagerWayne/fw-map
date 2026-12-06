@@ -208,8 +208,8 @@ export class Shake {
 export class Sound {
   muted = typeof localStorage !== "undefined" && localStorage.getItem("fw-map.mute") === "1";
   private ctx?: AudioContext;
-  private eng?: { o: OscillatorNode; f: BiquadFilterNode; g: GainNode };
-  private whi?: { o: OscillatorNode; g: GainNode };
+  private eng?: { f: BiquadFilterNode; g: GainNode };
+  private whi?: { f: BiquadFilterNode; g: GainNode };
   private ac() { return (this.ctx ??= new AudioContext()); }
   /** Create/resume the context; call from a user gesture (mobile browsers block audio until then). */
   unlock() { const c = this.ac(); if (c.state === "suspended") void c.resume(); }
@@ -228,6 +228,16 @@ export class Sound {
     for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * decay));
     const s = c.createBufferSource(); s.buffer = buf; return s;
   }
+  /** Endless smoothed noise through a filter into a silent gain: base for the engine roar and bomb whoosh. */
+  private loop(type: BiquadFilterType, q: number) {
+    const c = this.ac(), len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    let b = 0;
+    for (let i = 0; i < len; i++) { b = 0.97 * b + 0.03 * (Math.random() * 2 - 1); d[i] = b * 6; } // brownish: soft, no hiss
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = buf; src.loop = true; f.type = type; f.Q.value = q; g.gain.value = 0;
+    src.connect(f).connect(g).connect(c.destination); src.start();
+    return { f, g };
+  }
   boom(power: number, delayS: number) {
     if (this.muted) return;
     const c = this.ac(), s = this.noise(4, 0.9), f = c.createBiquadFilter(), g = c.createGain();
@@ -245,31 +255,24 @@ export class Sound {
     g.gain.value = kind === "shell" ? 0.5 : kind === "rocket" ? 0.3 : 0.2;
     s.connect(f).connect(g).connect(c.destination); s.start(t);
   }
-  /** Continuous engine drone; throttle 0..1. on=false fades it out. */
+  /** Continuous jet roar (filtered noise, no buzz); throttle 0..1. on=false fades it out. */
   engine(throttle: number, on = true) {
     if (this.muted && on) return;
     if (!on && !this.eng) return;
     const c = this.ac();
-    if (!this.eng) {
-      const o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
-      o.type = "sawtooth"; f.type = "lowpass"; g.gain.value = 0; o.connect(f).connect(g).connect(c.destination); o.start();
-      this.eng = { o, f, g };
-    }
-    const { o, f, g } = this.eng, t = c.currentTime;
-    o.frequency.setTargetAtTime(55 + 70 * throttle, t, 0.1); f.frequency.setTargetAtTime(300 + 1400 * throttle, t, 0.1);
-    g.gain.setTargetAtTime(on ? 0.05 + 0.07 * throttle : 0, t, 0.15);
+    this.eng ??= this.loop("lowpass", 0.7);
+    const { f, g } = this.eng, t = c.currentTime;
+    f.frequency.setTargetAtTime(180 + 700 * throttle, t, 0.3);
+    g.gain.setTargetAtTime(on ? 0.04 + 0.06 * throttle : 0, t, 0.3);
   }
-  /** Falling-bomb whistle: level 0 silences it, pitch in Hz. */
+  /** Falling-bomb whoosh (soft band of air noise): level 0 silences it, pitch in Hz sets the band. */
   whistle(level: number, pitch: number) {
     if (this.muted && level > 0) return;
     if (!level && !this.whi) return;
     const c = this.ac();
-    if (!this.whi) {
-      const o = c.createOscillator(), g = c.createGain();
-      o.type = "sine"; g.gain.value = 0; o.connect(g).connect(c.destination); o.start(); this.whi = { o, g };
-    }
-    this.whi.o.frequency.setTargetAtTime(pitch, c.currentTime, 0.05);
-    this.whi.g.gain.setTargetAtTime(level * 0.06, c.currentTime, 0.05);
+    this.whi ??= this.loop("bandpass", 3);
+    this.whi.f.frequency.setTargetAtTime(Math.min(900, pitch * 0.5), c.currentTime, 0.1); // half the old tone, capped: no shriek
+    this.whi.g.gain.setTargetAtTime(level * 0.25, c.currentTime, 0.1);
   }
 }
 
