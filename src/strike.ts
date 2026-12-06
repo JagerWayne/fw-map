@@ -33,9 +33,10 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
       <label><input id="st-fol" type="checkbox" checked> Follow shot</label>`;
   document.querySelector('[data-screen="wextra"]')!.appendChild(root);
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
+  const sel = $<HTMLSelectElement>("st-w"); // main.ts moves this into the Weapon screen (stepper), so keep the reference
   let onChange = () => {};
 
-  const w = () => weaponById($<HTMLSelectElement>("st-w").value);
+  const w = () => weaponById(sel.value);
   const refresh = () => {
     const weapon = w();
     $("st-bomb").hidden = weapon.kind !== "bomb"; $("st-gun").hidden = weapon.kind === "bomb";
@@ -44,7 +45,12 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
     }
     projectiles.timeScale = +$<HTMLSelectElement>("st-ts").value;
   };
-  root.addEventListener("input", () => { refresh(); onChange(); });
+  const changed = () => { refresh(); onChange(); };
+  root.addEventListener("input", changed);
+  sel.addEventListener("input", () => { // outside root now: also refresh the Weapon screen's note
+    const n = document.getElementById("fm-note"); if (n) n.textContent = w().note;
+    changed();
+  });
   refresh();
   const say = (m: string) => ctx.toast(m); // the panel is usually collapsed when firing, so messages go to the toast
 
@@ -89,7 +95,7 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
     fire,
     get weapon() { return w(); },
     /** Pick a munition by id (from the menu's weapon list). */
-    setWeapon(id: string) { const sel = $<HTMLSelectElement>("st-w"); sel.value = id; sel.dispatchEvent(new Event("input", { bubbles: true })); },
+    setWeapon(id: string) { sel.value = id; sel.dispatchEvent(new Event("input", { bubbles: true })); },
     get weaponLabel() { return w().label; },
     /** Airburst height chosen under Extra (0 = impact), for the blast prediction. */
     get fuzeAgl() { return +$<HTMLSelectElement>("st-fz").value; },
