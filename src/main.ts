@@ -51,6 +51,7 @@ camera.position.set(mid[0] * WU, 330, mid[1] * WU + 330);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(mid[0] * WU, 0, mid[1] * WU);
 controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistance = 3; controls.maxDistance = 1800;
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }; // one finger pans the map (damped), two pinch-zoom and rotate
 
 scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6a8a50, 1.5));
 const sun = new THREE.DirectionalLight(0xfff4dc, 2.6);
@@ -451,7 +452,49 @@ function setRay(e: PointerEvent | MouseEvent) {
   ray.setFromCamera(ndc, camera);
 }
 const hitSite = () => (showFw.checked ? ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined : undefined); // hidden beacons can't be tapped
-renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+const canvas = renderer.domElement, pointers = new Set<number>();
+let multi = false, grab: number | null = null; // multi: a 2nd finger touched during this gesture (never a tap); grab: pointer dragging the reticle
+const GRAB_PX = 28;
+/** Ground point under a screen position, in world metres. */
+function groundAt(cx: number, cy: number) {
+  ndc.set((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  const o = ray.ray.origin, d = ray.ray.direction, dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
+  return raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
+}
+/** Move the selected target (clamped to the map) and refresh HUD and rings live. */
+function moveTarget(x: number, z: number) {
+  if (!sel) return;
+  x = Math.min(Math.max(x, 0), COLS * CELL); z = Math.min(Math.max(z, 0), ROWS * CELL);
+  const lon = LON0 + x / 90_100, lat = LAT1 - z / 110_950;
+  sel = { ...sel, x, z, lon, lat, locality: nearestLocality(x, z).name };
+  $("m-meta").textContent = `${sel.locality} · ${lat.toFixed(5)}°N, ${lon.toFixed(5)}°E`;
+  placeReticle(); updateHud();
+}
+const endGrab = () => { grab = null; canvas.style.cursor = ""; };
+const resetPointers = () => { pointers.clear(); multi = false; endGrab(); controls.enabled = true; };
+canvas.style.touchAction = "none"; // browser pan / zoom / pull-to-refresh never hijack map drags
+canvas.addEventListener("pointerdown", (e) => {
+  pointers.add(e.pointerId);
+  if (pointers.size > 1) { multi = true; if (grab !== null) endGrab(); controls.enabled = true; return; } // 2nd finger: orbit controls take pinch / rotate
+  multi = false; down = { x: e.clientX, y: e.clientY };
+  if (e.pointerType !== "touch" || !sel || flight.active || counting) return;
+  chipPos.set(sel.x * WU, terrain.heightAt(sel.x, sel.z) * WU * view.ve, sel.z * WU).project(camera);
+  if (Math.hypot((chipPos.x * 0.5 + 0.5) * innerWidth - e.clientX, (-chipPos.y * 0.5 + 0.5) * innerHeight - e.clientY) > GRAB_PX) return;
+  grab = e.pointerId; controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing";
+  e.stopImmediatePropagation(); // keep OrbitControls out of it
+}, true);
+canvas.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== grab || Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 * Math.min(devicePixelRatio, 2)) return;
+  const p = groundAt(e.clientX, e.clientY);
+  if (p) moveTarget(p[0], p[2]);
+});
+const release = (e: PointerEvent) => {
+  pointers.delete(e.pointerId);
+  if (e.pointerId === grab) { endGrab(); controls.enabled = true; fmenu.hidden && updateChip(); }
+  if (!pointers.size && e.type === "pointercancel") multi = false;
+};
+canvas.addEventListener("pointercancel", release); canvas.addEventListener("lostpointercapture", (e) => { if (e.pointerId === grab) release(e); });
+addEventListener("blur", resetPointers); document.addEventListener("visibilitychange", () => { if (document.hidden) resetPointers(); });
 let lastTap = { t: 0, x: 0, y: 0 };
 /** Fly the orbit camera toward the terrain under (x, y), halving the distance. */
 function zoomTo(e: PointerEvent | MouseEvent) {
@@ -467,6 +510,9 @@ function zoomTo(e: PointerEvent | MouseEvent) {
 }
 renderer.domElement.addEventListener("dblclick", (e) => { if (!TOUCH && !flight.active) zoomTo(e); });
 renderer.domElement.addEventListener("pointerup", (e) => {
+  const wasGrab = e.pointerId === grab, wasMulti = multi;
+  release(e);
+  if (wasGrab || wasMulti || pointers.size) return; // reticle drags, pinches and uneven finger lifts are never taps
   if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > (TOUCH ? 12 : 5) || e.button !== 0 || flight.active) return;
   const now = performance.now();
   if (TOUCH && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap.t = 0; return zoomTo(e); }
@@ -556,7 +602,7 @@ function loop() {
   if (flight.active) flight.update(dt); else strike.update(dt);
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
-  markerRoot.children.forEach((m) => m.scale.setScalar(sc));
+  markerRoot.children.forEach((m) => m.scale.setScalar(m === reticle && grab !== null ? sc * 1.5 : sc));
   placeChip();
   markerRoot.visible = !flight.active; // overlay ignores scene depth, so beacons would show through terrain in flight
   camera.position.add(shake.off);
