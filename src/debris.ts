@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CELL, Removed, Terrain, VE, WU } from "./terrain.ts";
+import { CELL, Removed, Terrain, view, WU } from "./terrain.ts";
 
 export const MAX_DEBRIS = 5000;
 const G = 9.81;
@@ -85,7 +85,7 @@ export class Debris {
   }
 
   private put(i: number, x: number, y: number, z: number, size: number) {
-    this.p.set(x * WU, y * WU * VE, z * WU);
+    this.p.set(x * WU, y * WU * view.ve, z * WU);
     this.s.setScalar(size * WU);
     this.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s));
   }

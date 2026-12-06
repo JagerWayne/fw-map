@@ -3,11 +3,16 @@
 // Local equirectangular grid. x = metres east of LON0, z = metres SOUTH of LAT1 (so +z is south).
 export const LON0 = 14.18, LON1 = 14.58, LAT0 = 35.78, LAT1 = 36.08;
 export const KLON = 90_100, KLAT = 110_950; // metres per degree near 35.9N
-export const CELL = 40; // voxel column footprint, m
+// The baked height data is 40 m. Low quality = 80 m columns (half resolution, a quarter of the voxels),
+// picked at load from localStorage because every grid constant below derives from it.
+export const LOW_QUALITY = typeof localStorage !== "undefined" && localStorage.getItem("fw-map.lowq") === "1";
+const BASE_CELL = 40;
+export const CELL = LOW_QUALITY ? BASE_CELL * 2 : BASE_CELL; // voxel column footprint, m
+const BASE_COLS = Math.ceil(((LON1 - LON0) * KLON) / BASE_CELL), BASE_ROWS = Math.ceil(((LAT1 - LAT0) * KLAT) / BASE_CELL);
 export const COLS = Math.ceil(((LON1 - LON0) * KLON) / CELL);
 export const ROWS = Math.ceil(((LAT1 - LAT0) * KLAT) / CELL);
 export const WU = 1 / CELL; // metres -> world units
-export const VE = 2; // vertical exaggeration (display only)
+export const view = { ve: 2 }; // vertical exaggeration (display only): 2 on the map, 1 in flight
 
 export const toXZ = (lon: number, lat: number): [number, number] =>
   [(lon - LON0) * KLON, (LAT1 - lat) * KLAT];
@@ -42,15 +47,19 @@ const hash = (i: number, j: number) => {
 };
 export interface Removed { x: number; y: number; z: number; color: THREE.Color; n: number }
 
+const CH = 64; // cells per chunk side; each chunk is its own frustum-culled InstancedMesh
+const NCX = Math.ceil(COLS / CH), NCY = Math.ceil(ROWS / CH);
+
 export class Terrain {
   h0 = new Float32Array(COLS * ROWS);
   h = new Float32Array(COLS * ROWS);
   land = new Uint8Array(COLS * ROWS);
   urban = new Uint8Array(COLS * ROWS);
-  base: THREE.Color[] = [];
-  inst = new Int32Array(COLS * ROWS).fill(-1);
-  cells: number[] = [];
-  mesh!: THREE.InstancedMesh;
+  col = new Float32Array(COLS * ROWS * 3); // current colour per cell
+  inst = new Int32Array(COLS * ROWS).fill(-1); // instance id inside the cell's chunk
+  group = new THREE.Group();
+  private chunks: (THREE.InstancedMesh | null)[] = new Array(NCX * NCY).fill(null);
+  private chunkCells: number[][] = Array.from({ length: NCX * NCY }, () => []);
   private dirty = new Set<number>();
   private m4 = new THREE.Matrix4();
   private tmp = new THREE.Color();
@@ -61,9 +70,18 @@ export class Terrain {
   }
 
   private generate(heights: Int16Array) {
-    if (heights.length !== COLS * ROWS) throw new Error("malta-height.bin does not match CELL/bbox; rerun npm run terrain");
-    for (let k = 0; k < heights.length; k++) {
-      if (heights[k] > 0) { this.h0[k] = this.h[k] = heights[k]; this.land[k] = 1; }
+    if (heights.length !== BASE_COLS * BASE_ROWS) throw new Error("malta-height.bin does not match the 40 m grid; rerun npm run terrain");
+    const f = CELL / BASE_CELL; // 1 or 2
+    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+      let n = 0, sum = 0, tot = 0; // a coarse cell is land when most of its source cells are; height = their mean
+      for (let dj = 0; dj < f; dj++) for (let di = 0; di < f; di++) {
+        const si = i * f + di, sj = j * f + dj;
+        if (si >= BASE_COLS || sj >= BASE_ROWS) continue;
+        tot++;
+        const h = heights[sj * BASE_COLS + si];
+        if (h > 0) { n++; sum += h; }
+      }
+      if (n * 2 >= tot && n > 0) { const k = j * COLS + i; this.h0[k] = this.h[k] = Math.round(sum / n); this.land[k] = 1; }
     }
     for (const l of LOCALITIES) {
       const i0 = Math.max(0, Math.floor((l.x - l.r) / CELL)), i1 = Math.min(COLS - 1, Math.ceil((l.x + l.r) / CELL));
@@ -74,34 +92,62 @@ export class Terrain {
     }
   }
 
-  private colorFor(k: number, out: THREE.Color) {
+  private chunkOf(k: number) { return (Math.floor(k / COLS / CH)) * NCX + Math.floor((k % COLS) / CH); }
+
+  private colorFor(k: number) {
     const jit = 0.92 + 0.16 * hash(k, 7), hh = this.h0[k];
-    if (this.urban[k]) out.setRGB(0.83 * jit, 0.8 * jit, 0.72 * jit);
+    let r: number, g: number, b: number;
+    if (this.urban[k]) { r = 0.83 * jit; g = 0.8 * jit; b = 0.72 * jit; }
     else {
-      const g = hash(k >> 3, 3) * 0.5 + Math.min(1, hh / 250) * 0.3;
-      out.setRGB((0.74 - 0.18 * g) * jit, (0.66 + 0.02 * g) * jit, (0.45 - 0.05 * g) * jit);
+      const q = hash(k >> 3, 3) * 0.5 + Math.min(1, hh / 250) * 0.3;
+      r = (0.74 - 0.18 * q) * jit; g = (0.66 + 0.02 * q) * jit; b = (0.45 - 0.05 * q) * jit;
     }
-    return out;
+    this.col.set([r, g, b], k * 3);
   }
 
-  private setInstance(k: number, id: number) {
-    const i = k % COLS, j = (k / COLS) | 0;
-    const sy = Math.max(this.h[k], 0.2) * WU * VE;
-    this.m4.makeScale(1, sy, 1).setPosition((i + 0.5), 0, (j + 0.5));
-    this.mesh.setMatrixAt(id, this.m4);
+  private setInstance(k: number) {
+    const mesh = this.chunks[this.chunkOf(k)]!, i = k % COLS, j = (k / COLS) | 0;
+    this.m4.makeScale(1, Math.max(this.h[k], 0.2) * WU * view.ve, 1).setPosition(i + 0.5, 0, j + 0.5);
+    mesh.setMatrixAt(this.inst[k], this.m4);
+  }
+
+  private setColor(k: number) {
+    this.tmp.setRGB(this.col[k * 3], this.col[k * 3 + 1], this.col[k * 3 + 2]);
+    this.chunks[this.chunkOf(k)]!.setColorAt(this.inst[k], this.tmp);
   }
 
   private build() {
-    let n = 0;
-    for (let k = 0; k < this.land.length; k++) if (this.land[k]) { this.inst[k] = n++; this.cells.push(k); }
-    const g = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-    this.mesh = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial(), n);
-    this.mesh.frustumCulled = false; // single huge instance bounds; GPU clips anyway
-    this.cells.forEach((k, id) => {
-      this.base[id] = this.colorFor(k, new THREE.Color());
-      this.setInstance(k, id);
-      this.mesh.setColorAt(id, this.base[id]);
+    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = new THREE.MeshLambertMaterial();
+    for (let k = 0; k < this.land.length; k++) if (this.land[k]) this.chunkCells[this.chunkOf(k)].push(k);
+    this.chunkCells.forEach((cells, c) => {
+      if (!cells.length) return;
+      const mesh = new THREE.InstancedMesh(geo, mat, cells.length);
+      cells.forEach((k, id) => { this.inst[k] = id; this.colorFor(k); });
+      this.chunks[c] = mesh;
+      this.group.add(mesh);
+      cells.forEach((k) => { this.setInstance(k); this.setColor(k); });
     });
+    this.updateBounds();
+  }
+
+  /** Tight-ish culling sphere per chunk; heights only ever decrease so max height stays valid. */
+  private updateBounds() {
+    this.chunks.forEach((mesh, c) => {
+      if (!mesh) return;
+      let mh = 1;
+      for (const k of this.chunkCells[c]) mh = Math.max(mh, this.h0[k]);
+      const hy = (mh * WU * view.ve) / 2, ci = c % NCX, cj = (c / NCX) | 0;
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3((ci + 0.5) * CH, hy, (cj + 0.5) * CH), Math.hypot((CH / 2) * 1.42, hy) + 1);
+    });
+  }
+
+  /** Change vertical exaggeration (2 for the map, 1 for true-scale flight). */
+  setVE(ve: number) {
+    if (view.ve === ve) return;
+    view.ve = ve;
+    for (const k of this.land.keys()) if (this.land[k]) this.setInstance(k);
+    this.chunks.forEach((m) => { if (m) m.instanceMatrix.needsUpdate = true; });
+    this.updateBounds();
   }
 
   /** Terrain height in metres at metre coords (0 over sea). */
@@ -124,46 +170,36 @@ export class Terrain {
     const hc = this.heightAt(cx, cz);
     const i0 = Math.max(0, Math.floor((cx - R) / CELL)), i1 = Math.min(COLS - 1, Math.ceil((cx + R) / CELL));
     const j0 = Math.max(0, Math.floor((cz - R) / CELL)), j1 = Math.min(ROWS - 1, Math.ceil((cz + R) / CELL));
+    const char = new THREE.Color(0.07, 0.06, 0.06);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = j * COLS + i, id = this.inst[k];
-      if (id < 0) continue;
+      const k = j * COLS + i;
+      if (this.inst[k] < 0) continue;
       const x = (i + 0.5) * CELL, z = (j + 0.5) * CELL, r = Math.hypot(x - cx, z - cz);
       if (r > R) continue;
       if (rv > 0 && r <= rv) {
         const nh = Math.max(0.2, Math.min(this.h[k], hc - dv * (1 - (r / rv) ** 2)));
         const lost = this.h[k] - nh;
         if (lost > 0.5) {
-          this.tmp.copy(this.base[id]);
-          out.push({ x, y: this.h[k], z, color: this.tmp.clone(), n: 1 + Math.min(3, Math.floor(lost / 4)) });
+          out.push({ x, y: this.h[k], z, color: new THREE.Color(this.col[k * 3], this.col[k * 3 + 1], this.col[k * 3 + 2]), n: 1 + Math.min(3, Math.floor(lost / 4)) });
         }
         this.h[k] = nh;
       }
-      const f = Math.pow(Math.max(0, 1 - r / scorchR), 0.6);
-      this.tmp.copy(this.base[id]).lerp(new THREE.Color(0.07, 0.06, 0.06), Math.min(0.95, f));
-      this.mesh.setColorAt(id, this.tmp);
-      this.base[id].copy(this.tmp);
-      this.dirty.add(k);
+      const f = Math.min(0.95, Math.pow(Math.max(0, 1 - r / scorchR), 0.6));
+      this.tmp.setRGB(this.col[k * 3], this.col[k * 3 + 1], this.col[k * 3 + 2]).lerp(char, f);
+      this.col.set([this.tmp.r, this.tmp.g, this.tmp.b], k * 3);
+      this.setColor(k);
+      this.setInstance(k);
+      this.dirty.add(this.chunkOf(k));
     }
-    this.flush();
-    return out;
-  }
-
-  private flush() {
-    for (const k of this.dirty) this.setInstance(k, this.inst[k]);
+    for (const c of this.dirty) { const m = this.chunks[c]!; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
     this.dirty.clear();
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    return out;
   }
 
   reset() {
     this.h.set(this.h0);
-    this.cells.forEach((k, id) => {
-      this.colorFor(k, this.base[id]);
-      this.mesh.setColorAt(id, this.base[id]);
-      this.setInstance(k, id);
-    });
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.instanceColor!.needsUpdate = true;
+    for (const k of this.land.keys()) if (this.land[k]) { this.colorFor(k); this.setColor(k); this.setInstance(k); }
+    this.chunks.forEach((m) => { if (m) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; } });
   }
 
   /** Land area fractions (urban, rural) of a disc, sampled on the grid; discs under 1.5 cells use a 1.5-cell sample. */
@@ -181,4 +217,3 @@ export class Terrain {
     return { urbanKm2: tot ? (area * urb) / tot : 0, ruralKm2: tot ? (area * rur) / tot : 0 };
   }
 }
-

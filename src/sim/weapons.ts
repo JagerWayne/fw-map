@@ -1,0 +1,108 @@
+// Munition catalogue + ballistics. Pure math (metres, seconds). Figures are rounded public numbers
+// (explosive fill and mass), listed as approximate; drag/thrust are simplified for a game-grade sim.
+import type { ExplosiveId } from "./blastPhysics.ts";
+
+export type WeaponKind = "bomb" | "rocket" | "shell";
+export interface Weapon {
+  id: string;
+  label: string;
+  kind: WeaponKind;
+  explosiveKg: number; // explosive fill (net explosive quantity)
+  explosive: ExplosiveId;
+  massKg: number;
+  diameterM: number;
+  cd: number; // drag coefficient on frontal area
+  muzzleMs?: number; // shells: muzzle velocity
+  thrustN?: number; // rockets: motor thrust, applied along the velocity vector
+  burnS?: number;
+  note: string;
+}
+
+export const WEAPONS: Weapon[] = [
+  { id: "shell155", label: "155 mm HE shell", kind: "shell", explosiveKg: 6.6, explosive: "tnt", massKg: 43, diameterM: 0.155, cd: 0.3, muzzleMs: 560, note: "M107-type, ~6.6 kg TNT fill" },
+  { id: "hydra70", label: "70 mm rocket", kind: "rocket", explosiveKg: 1.1, explosive: "compb", massKg: 10, diameterM: 0.07, cd: 0.4, thrustN: 6000, burnS: 1.1, note: "Hydra-70 class, ~1 kg fill (approx)" },
+  { id: "hellfire", label: "Hellfire-class missile", kind: "rocket", explosiveKg: 3.5, explosive: "compb", massKg: 45, diameterM: 0.178, cd: 0.35, thrustN: 12000, burnS: 1.5, note: "~3-4 kg fill (approx), unguided here" },
+  { id: "mk82", label: "Mk 82 (500 lb)", kind: "bomb", explosiveKg: 87, explosive: "tritonal", massKg: 241, diameterM: 0.273, cd: 0.35, note: "~87 kg tritonal" },
+  { id: "mk83", label: "Mk 83 (1,000 lb)", kind: "bomb", explosiveKg: 202, explosive: "tritonal", massKg: 447, diameterM: 0.356, cd: 0.35, note: "~202 kg tritonal" },
+  { id: "mk84", label: "Mk 84 (2,000 lb)", kind: "bomb", explosiveKg: 428, explosive: "tritonal", massKg: 925, diameterM: 0.46, cd: 0.35, note: "~428 kg tritonal" },
+  { id: "grandslam", label: "Grand Slam (WWII, 22,000 lb)", kind: "bomb", explosiveKg: 5450, explosive: "torpex", massKg: 9979, diameterM: 1.17, cd: 0.3, note: "~5.4 t Torpex" },
+  { id: "moab", label: "GBU-43 MOAB-class", kind: "bomb", explosiveKg: 8482, explosive: "h6", massKg: 9800, diameterM: 1.03, cd: 0.4, note: "~8.5 t H-6" },
+];
+export const weaponById = (id: string) => WEAPONS.find((w) => w.id === id)!;
+
+const G = 9.81;
+export const ROCKET_LAUNCH_MS = 30;
+export interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number }
+export interface Impact { x: number; y: number; z: number; t: number; speed: number; airburst: boolean }
+export type HeightFn = (x: number, z: number) => number;
+
+const rho = (y: number) => 1.225 * Math.exp(-Math.max(y, 0) / 8500);
+
+/** Advance one Euler step in place; thrust acts along the velocity vector during the burn. */
+export function stepShot(w: Weapon, s: Shot, t: number, dt: number) {
+  const sp = Math.hypot(s.vx, s.vy, s.vz) || 1e-6;
+  const area = (Math.PI * w.diameterM ** 2) / 4;
+  const k = (0.5 * rho(s.y) * w.cd * area * sp) / w.massKg; // drag decel per unit velocity
+  const thrust = w.thrustN && w.burnS && t < w.burnS ? w.thrustN / w.massKg / sp : 0;
+  s.vx += (thrust - k) * s.vx * dt;
+  s.vy += ((thrust - k) * s.vy - G) * dt;
+  s.vz += (thrust - k) * s.vz * dt;
+  s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+}
+
+/**
+ * Fly a shot until it meets the heightfield (or the proximity fuze fires). Returns null if it never lands in tMax.
+ * `path`, if given, is filled with sampled positions for drawing a trajectory.
+ */
+export function simulate(
+  w: Weapon, start: Shot, heightAt: HeightFn, opts: { dt?: number; tMax?: number; fuzeAgl?: number; path?: number[][] } = {},
+): Impact | null {
+  const dt = opts.dt ?? 0.05, tMax = opts.tMax ?? 400, s = { ...start };
+  let t = 0, n = 0;
+  while (t < tMax) {
+    const px = s.x, py = s.y, pz = s.z;
+    stepShot(w, s, t, dt); t += dt;
+    if (opts.path && n++ % 10 === 0) opts.path.push([s.x, s.y, s.z]);
+    const gh = heightAt(s.x, s.z), speed = Math.hypot(s.vx, s.vy, s.vz);
+    if (opts.fuzeAgl && s.vy < 0 && s.y - gh <= opts.fuzeAgl) return { x: s.x, y: s.y, z: s.z, t, speed, airburst: true };
+    if (s.y <= gh) { // interpolate the crossing
+      const d0 = py - heightAt(px, pz), d1 = s.y - gh;
+      const f = d0 / (d0 - d1 || 1);
+      const x = px + (s.x - px) * f, z = pz + (s.z - pz) * f;
+      return { x, y: heightAt(x, z), z, t, speed, airburst: false };
+    }
+  }
+  return null;
+}
+
+/** Elevation (rad) for a ground launcher so the shot lands `rangeM` away along `dir` (low trajectory), or null. */
+export function solveElevation(w: Weapon, from: { x: number; z: number }, dir: [number, number], rangeM: number, heightAt: HeightFn, speed = w.muzzleMs ?? 0) {
+  const range = (el: number) => {
+    const sp = w.kind === "shell" ? speed : ROCKET_LAUNCH_MS; // rockets leave the rail slowly, then accelerate under thrust
+    const h0 = heightAt(from.x, from.z) + 2;
+    const hit = simulate(w, { x: from.x, y: h0, z: from.z, vx: dir[0] * Math.cos(el) * sp, vy: Math.sin(el) * sp, vz: dir[1] * Math.cos(el) * sp }, heightAt, { dt: 0.05 });
+    return hit ? Math.hypot(hit.x - from.x, hit.z - from.z) : -1;
+  };
+  let prev = range(0.03), prevEl = 0.03;
+  for (let el = 0.035; el < 1.48; el += 0.0087) {
+    const r = range(el);
+    if (prev < rangeM && r >= rangeM) { // bracket found: bisect
+      let a = prevEl, b = el;
+      for (let k = 0; k < 18; k++) { const m = (a + b) / 2; if (range(m) < rangeM) a = m; else b = m; }
+      return (a + b) / 2;
+    }
+    prev = r; prevEl = el;
+  }
+  return null;
+}
+
+/** Release point (metres) so a free-fall bomb released at `altAsl` with ground speed `speed` lands on the target. */
+export function solveDrop(w: Weapon, target: { x: number; z: number }, dir: [number, number], altAsl: number, speed: number, heightAt: HeightFn) {
+  let rx = target.x - dir[0] * speed * 20, rz = target.z - dir[1] * speed * 20;
+  for (let i = 0; i < 6; i++) {
+    const hit = simulate(w, { x: rx, y: altAsl, z: rz, vx: dir[0] * speed, vy: 0, vz: dir[1] * speed }, heightAt, { dt: 0.1 });
+    if (!hit) return null;
+    rx += target.x - hit.x; rz += target.z - hit.z;
+  }
+  return { x: rx, z: rz };
+}

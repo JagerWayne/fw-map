@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { VE, WU } from "./terrain.ts";
+import { view, WU } from "./terrain.ts";
 
 /** Smoke/dust drift is time-lapsed so a few m/s of wind visibly shears the plume within ~30 s. */
 const WIND_TIMELAPSE = 12;
@@ -167,6 +167,21 @@ export class Blast {
   get running() { return this.t >= 0; }
 }
 
+/** A few Blast instances so salvos and bomb sticks don't cut each other's plumes off (oldest is recycled). */
+export class BlastPool {
+  group = new THREE.Group();
+  private items = Array.from({ length: 4 }, () => new Blast());
+  private next = 0;
+  constructor() { this.items.forEach((b) => this.group.add(b.group)); }
+  setViewport(h: number, fov: number) { this.items.forEach((b) => b.setViewport(h, fov)); }
+  start(...a: Parameters<Blast["start"]>) {
+    const b = this.items.find((x) => !x.running) ?? this.items[this.next++ % this.items.length];
+    b.start(...a);
+  }
+  update(dt: number) { this.items.forEach((b) => b.update(dt)); }
+  clear() { this.items.forEach((b) => b.clear()); }
+}
+
 /** Damped-harmonic camera shake events. Offsets are in world units. */
 export class Shake {
   private ev: { t0: number; amp: number; f: number; tau: number }[] = [];
@@ -206,4 +221,4 @@ export class Sound {
   }
 }
 
-export const worldPos = (x: number, y: number, z: number, v = new THREE.Vector3()) => v.set(x * WU, y * WU * VE, z * WU);
+export const worldPos = (x: number, y: number, z: number, v = new THREE.Vector3()) => v.set(x * WU, y * WU * view.ve, z * WU);
