@@ -221,7 +221,8 @@ const sync = () => {
   $("re-val").textContent = `RE ${EXPLOSIVES[el.expl.value as ExplosiveId].re}`;
   $("fm-type").textContent = EXPLOSIVES[el.expl.value as ExplosiveId].label;
   for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.classList.toggle("on", b.dataset.s === el.dl.value);
-  if (sel) updateHud();
+  $("fire-x").textContent = +el.dl.value > 0 ? "⏱ Start Countdown" : "💥 Detonate";
+  if (sel) { updateHud(); updateAction(); }
 };
 const slToKg = (v: number) => 50 * Math.pow(1000, v / 1000);
 el.neqR.oninput = () => { el.neqN.value = String(Math.round(slToKg(+el.neqR.value))); sync(); };
@@ -239,14 +240,18 @@ const stepQty = (dir: 1 | -1) => {
 };
 $("q-minus").onclick = () => stepQty(-1); $("q-plus").onclick = () => stepQty(1);
 for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.onclick = () => { el.dl.value = b.dataset.s!; sync(); };
+for (const b of document.querySelectorAll<HTMLElement>("#qty-presets [data-kg]")) b.onclick = () => { el.neqN.value = b.dataset.kg!; el.neqN.dispatchEvent(new Event("input")); };
 
 const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
 // ---- floating attack menu ---------------------------------------------------
 // Opens beside the tapped spot. One screen at a time (root -> explode / weapon -> type list / extra); Back pops, red X closes.
 const fmenu = $("fmenu");
 let stack = ["root"], anchor = { x: innerWidth / 2, y: innerHeight / 2 };
+const PHONE = matchMedia("(max-width: 639px)");
 function placeMenu() {
   fmenu.hidden = false;
+  fmenu.classList.toggle("dock", PHONE.matches); // phones: docked above the peeked panel (CSS), so the reticle and rings stay visible
+  if (PHONE.matches) { fmenu.style.left = fmenu.style.top = ""; return; }
   const r = fmenu.getBoundingClientRect(), top = $("topbar").offsetHeight + 6, gap = 18;
   let x, y;
   if (anchor.x + gap + r.width <= innerWidth - 8 || anchor.x - gap - r.width >= 8) { // beside the tap point, on whichever side fits
@@ -270,9 +275,26 @@ function showScreen(name: string) {
 function goScreen(name: string) { stack.push(name); showScreen(name); }
 function backScreen() {
   if (stack.length > 1) stack.pop();
-  const top = stack[stack.length - 1];
-  if (top === "root" && act) { act = null; updateHud(); }
-  showScreen(top);
+  showScreen(stack[stack.length - 1]);
+}
+/** Open the menu on its current screen; phones keep the panel at its one-line peek while it is up. */
+function openMenu() { shell.collapse(); showScreen(stack[stack.length - 1]); updateChip(); }
+/** Collapsed menu: a chip beside the reticle (Target · quantity, Edit, ✕). */
+function updateChip() {
+  const chip = $("tchip");
+  chip.hidden = !sel || !fmenu.hidden || mode !== "map";
+  if (chip.hidden) return;
+  $("tc-text").textContent = `Target · ${act === "weapon" ? strike.weaponLabel : act === "explode" ? fmt(input().neqKg) + " kg" : sel!.name}`;
+}
+const chipPos = new THREE.Vector3();
+function placeChip() { // follows the reticle each frame
+  const chip = $("tchip");
+  if (chip.hidden || !sel) return;
+  chipPos.set(sel.x * WU, terrain.heightAt(sel.x, sel.z) * WU * view.ve, sel.z * WU).project(camera);
+  const w = chip.offsetWidth, h = chip.offsetHeight, top = $("topbar").offsetHeight + 6;
+  const x = Math.min(Math.max(8, (chipPos.x * 0.5 + 0.5) * innerWidth - w / 2), innerWidth - w - 8);
+  const y = Math.min(Math.max(top, (-chipPos.y * 0.5 + 0.5) * innerHeight - h - 26), innerHeight - h - 90);
+  chip.style.transform = `translate(${x}px, ${y}px)`;
 }
 // explosive types and weapons as big list buttons (same style as the menu)
 for (const [id, v] of Object.entries(EXPLOSIVES)) {
@@ -296,21 +318,42 @@ fmenu.addEventListener("click", (e) => {
   const t = e.target as HTMLElement, go = t.closest<HTMLElement>("[data-go]"), a = t.closest<HTMLElement>("[data-act]");
   if (go) { sound.tick(); goScreen(go.dataset.go!); }
   else if (a) { sound.tick(); act = a.dataset.act as "explode" | "weapon"; stack = ["root", act]; showScreen(act); updateHud(); }
-  else if (t.closest(".fm-next")) { ready = true; sound.tick(); fmenu.hidden = true; shell.collapse(); updateAction(); updateHud(); }
+  else if (t.closest(".fm-fire")) { // fire straight away, then collapse the menu into the target chip
+    if (!sel || counting) return;
+    ready = true; fmenu.hidden = true; updateChip(); updateAction(); updateHud(); strikeNow();
+  }
 });
 $("fm-back").onclick = backScreen;
+$("tc-edit").onclick = () => { sound.tick(); stack = act ? ["root", act] : ["root"]; openMenu(); };
+$("tc-x").onclick = () => clearTarget();
+shell.onSheet = () => { if (!fmenu.hidden) { fmenu.hidden = true; updateChip(); } }; // panel dragged up: menu steps aside, target stays
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !fmenu.hidden) { e.preventDefault(); stack.length > 1 ? backScreen() : clearTarget(); } });
 
 /** Pick a target; the menu opens at screen point `at` (the tap) on its first screen. */
 function select(s: Site, at?: { x: number; y: number }) {
   if (counting) return;
-  sel = s; hudFocus = null; act = null; ready = false;
+  sel = s; hudFocus = null; ready = false; // act is remembered: later taps reopen straight on Explode / Weapon
   if (mode !== "map") setMode("map");
   $("m-name").textContent = s.name;
   $("m-meta").textContent = `${s.locality} · ${s.lat.toFixed(5)}°N, ${s.lon.toFixed(5)}°E`;
   if (at) anchor = at;
-  stack = ["root"]; showScreen("root");
-  placeReticle(); updateAction(); sync(); updateHud();
+  stack = act ? ["root", act] : ["root"];
+  placeReticle(); sync(); updateHud(); openMenu(); updateAction();
+  if (PHONE.matches && at) liftTarget(at.y);
+}
+/** Phones: pan the camera so the reticle sits in the upper viewport, clear of the docked menu. */
+function liftTarget(y: number) {
+  const want = innerHeight * 0.28;
+  if (y <= want || !sel) return;
+  const pick = (cy: number) => {
+    ndc.set(0, -(cy / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+    const o = ray.ray.origin, d = ray.ray.direction, dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
+    return raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
+  };
+  const b = pick(want), c = pick(y); // ground under the wanted row and under the tapped row
+  if (!b || !c) return;
+  const v = new THREE.Vector3((c[0] - b[0]) * WU, 0, (c[2] - b[2]) * WU); // translating the camera by this puts the tapped point where `want` was
+  goal.target.copy(controls.target).add(v); goal.pos.copy(camera.position).add(v); goal.on = true;
 }
 function clearTarget() {
   if (counting) return;
@@ -318,11 +361,12 @@ function clearTarget() {
   placeReticle(); updateHud(); updateAction();
 }
 $("m-close").onclick = clearTarget;
-/** The floating action button: Detonate / Fire once the flow is ready, Abort during the countdown. */
+/** The floating action button: re-strike the existing target once fired, Abort during the countdown. */
 function updateAction() {
   $("go").hidden = counting || !sel || !ready || mode !== "map";
-  $("go").textContent = act === "weapon" ? "🚀 Fire" : "💥 Detonate";
+  $("go").textContent = act === "weapon" ? "🚀 Fire" : +el.dl.value > 0 ? "⏱ Start Countdown" : "💥 Detonate";
   $("abort").hidden = !counting;
+  updateChip();
 }
 
 // ---- detonation -----------------------------------------------------------
@@ -331,7 +375,7 @@ function setCounting(on: boolean) {
   $("count").hidden = !on;
   updateAction();
 }
-$("go").onclick = () => {
+function strikeNow() {
   if (!sel || counting) return;
   sound.tick(); // unlocks audio inside a user gesture
   if (act === "weapon") return strike.fire(sel.x, sel.z);
@@ -347,7 +391,8 @@ $("go").onclick = () => {
     setCounting(false);
     explode();
   }, 1000);
-};
+}
+$("go").onclick = strikeNow;
 $("abort").onclick = () => { clearInterval(cdTimer); setCounting(false); };
 
 function explode() {
@@ -512,6 +557,7 @@ function loop() {
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
   markerRoot.children.forEach((m) => m.scale.setScalar(sc));
+  placeChip();
   markerRoot.visible = !flight.active; // overlay ignores scene depth, so beacons would show through terrain in flight
   camera.position.add(shake.off);
   // haze: far enough to keep the map clear, close enough in flight to soften the horizon

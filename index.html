@@ -25,11 +25,9 @@
       <h1>Malta &amp; Gozo<br />Blast Simulator</h1>
       <div id="app-version"></div>
       <nav class="t-menu">
-        <button id="t-play" class="on">▶ Play</button>
-        <button id="t-options">Options</button>
-        <button data-pwa-share>Share game</button>
-        <button class="pwa-install" hidden>Install app</button>
-        <button id="t-exit">Exit</button>
+        <button id="t-play" class="on">▶ PLAY</button>
+        <div class="t-row"><button id="t-options">Options</button><button data-pwa-share>Share game</button><button class="pwa-install" hidden>Install app</button></div>
+        <button id="t-exit" class="quiet">Exit</button>
       </nav>
       <p class="ios-hint" hidden>iPhone / iPad: tap Share, then Add to Home Screen.</p>
     </div>
@@ -70,10 +68,11 @@
       <div class="fm-label">Quantity (kg) <small id="re-val"></small></div>
       <div class="fm-qty"><button id="q-minus" aria-label="Less">−</button><input id="neq-n" type="number" min="1" max="1000000" step="1" value="1000" aria-label="Quantity in kg" /><button id="q-plus" aria-label="More">+</button></div>
       <input id="neq-r" type="range" min="0" max="1000" value="333" aria-label="Quantity slider" />
+      <div class="fm-chips" id="qty-presets"><button data-kg="100">100 kg</button><button data-kg="1000">1 t</button><button data-kg="10000">10 t</button><button data-kg="500000">500 t</button></div>
       <div class="fm-label">Countdown (s)</div>
       <div class="fm-chips" id="cd-chips"><button data-s="0">0</button><button data-s="3">3</button><button data-s="5">5</button><button data-s="10">10</button></div>
       <input id="dl" type="hidden" value="5" />
-      <div class="fm-nav"><button data-go="xextra">Extra</button><button class="fm-next on">Next ›</button></div>
+      <div class="fm-nav"><button data-go="xextra">Extra</button><button class="fm-fire" id="fire-x">💥 Detonate</button></div>
     </div>
     <div class="fm-screen" data-screen="types" hidden><div class="fm-list" id="fm-types"></div><select id="expl" hidden></select></div>
     <div class="fm-screen" data-screen="xextra" hidden>
@@ -87,11 +86,14 @@
     <div class="fm-screen" data-screen="weapon" hidden>
       <button class="fm-btn fm-row" data-go="weapons"><span>Type</span><span id="fm-weapon"></span><span>›</span></button>
       <small id="fm-note"></small>
-      <div class="fm-nav"><button data-go="wextra">Extra</button><button class="fm-next on">Next ›</button></div>
+      <div class="fm-nav"><button data-go="wextra">Extra</button><button class="fm-fire" id="fire-w">🚀 Fire</button></div>
     </div>
     <div class="fm-screen" data-screen="weapons" hidden><div class="fm-list" id="fm-weapons"></div></div>
     <div class="fm-screen" data-screen="wextra" hidden></div>
   </div>
+
+  <!-- collapsed attack menu: target chip beside the reticle -->
+  <div id="tchip" hidden><span id="tc-text"></span><button id="tc-edit">Edit</button><button id="tc-x" aria-label="Clear target">✕</button></div>
 
   <section id="panel" class="peek">
     <div id="grip" aria-label="Resize panel"><span></span></div>

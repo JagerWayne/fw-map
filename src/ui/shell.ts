@@ -12,11 +12,15 @@ export function createShell() {
   const panel = byId("panel"), grip = byId("grip"), peekLine = byId("peek-line");
   let snap: Snap = "peek";
   let onMode: (m: Mode) => void = () => {};
+  let onSheet = () => {};
+  const vv = window.visualViewport;
+  const vh = () => vv?.height ?? innerHeight;
 
-  const heightOf = (s: Snap) => (s === "peek" ? PEEK_H : s === "half" ? Math.round(innerHeight * 0.46) : innerHeight - 60);
+  const heightOf = (s: Snap) => (s === "peek" ? PEEK_H : s === "half" ? Math.round(vh() * 0.46) : vh() - 60);
   const applyH = (h: number) => document.documentElement.style.setProperty("--sheet-h", SIDE.matches ? "0px" : `${h}px`);
   function setSnap(s: Snap) {
     snap = s; panel.classList.toggle("peek", s === "peek"); applyH(heightOf(s));
+    if (s !== "peek" && !DESKTOP()) onSheet(); // sheet pulled up: the attack menu steps aside
     byId("collapse").textContent = SIDE.matches ? "‹" : "⌄";
   }
   function showTab(name: string) {
@@ -64,6 +68,12 @@ export function createShell() {
     const m = (e.target as HTMLElement).dataset.mode as Mode | undefined;
     if (m) onMode(m);
   });
+  // iOS Safari: toolbars change the visual viewport without a window resize; --vvh / --vv-b keep the sheet and #go on screen
+  const syncVv = () => {
+    const h = vh(), top = vv?.offsetTop ?? 0, root = document.documentElement.style;
+    root.setProperty("--vvh", `${h}px`); root.setProperty("--vv-b", `${Math.max(0, innerHeight - h - top)}px`);
+  };
+  vv?.addEventListener("resize", () => { syncVv(); setSnap(snap); }); vv?.addEventListener("scroll", syncVv); syncVv();
   addEventListener("resize", () => setSnap(snap));
   SIDE.addEventListener("change", () => setSnap(snap));
 
@@ -76,6 +86,7 @@ export function createShell() {
     peek(text: string) { peekLine.textContent = text; },
     setMode(m: Mode) { for (const b of document.querySelectorAll<HTMLElement>("#modes [data-mode]")) b.classList.toggle("on", b.dataset.mode === m); },
     set onMode(f: (m: Mode) => void) { onMode = f; },
+    set onSheet(f: () => void) { onSheet = f; },
   };
   setSnap(DESKTOP() ? "half" : "peek");
   showTab("results");
