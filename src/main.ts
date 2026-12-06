@@ -244,6 +244,15 @@ for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.
 for (const b of document.querySelectorAll<HTMLElement>("#qty-presets [data-kg]")) b.onclick = () => { el.neqN.value = b.dataset.kg!; el.neqN.dispatchEvent(new Event("input")); };
 
 const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
+// map pills: zoom and re-centre (same eased goal as double-tap zoom)
+const home = { pos: camera.position.clone(), target: controls.target.clone() };
+const zoomBy = (k: number) => {
+  const off = camera.position.clone().sub(controls.target).multiplyScalar(k);
+  off.setLength(Math.min(controls.maxDistance, Math.max(controls.minDistance, off.length())));
+  goal.target.copy(controls.target); goal.pos.copy(controls.target).add(off); goal.on = true;
+};
+$("mc-in").onclick = () => zoomBy(0.6); $("mc-out").onclick = () => zoomBy(1 / 0.6);
+$("mc-home").onclick = () => { goal.target.copy(home.target); goal.pos.copy(home.pos); goal.on = true; };
 // ---- floating attack menu ---------------------------------------------------
 // Opens beside the tapped spot. One screen at a time (root -> explode / weapon -> type list / extra); Back pops, red X closes.
 const fmenu = $("fmenu");

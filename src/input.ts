@@ -124,11 +124,11 @@ export class Input {
     const root = document.createElement("div");
     root.id = "touch"; root.hidden = true;
     root.innerHTML = `<div id="t-stick"><div id="t-knob"></div></div>
-      <div id="t-btns"><button data-hold="thrUp">THR +</button><button data-hold="fire" class="fire">FIRE</button>
-      <button data-hold="thrDown">THR −</button><button data-tap="nextWeapon">WPN</button><button data-tap="camera">CAM</button><button data-tap="help">?</button>
-      <button data-tap="assist" class="assist">ASSIST</button></div>`;
+      <div id="t-thr" aria-label="Throttle"><i></i></div>
+      <div id="t-btns"><button data-hold="fire" class="fire">🔥 FIRE</button>
+      <div class="t-mini"><button data-tap="nextWeapon">WPN</button><button data-tap="camera">CAM</button><button data-tap="help">?</button><button data-tap="assist" class="assist">ASSIST</button></div></div>`;
     this.assistBtn = root.querySelector<HTMLElement>(".assist")!; this.assistBtn.classList.toggle("on", this.assist);
-    const stick = root.querySelector<HTMLElement>("#t-stick")!, knob = root.querySelector<HTMLElement>("#t-knob")!, R = 55;
+    const stick = root.querySelector<HTMLElement>("#t-stick")!, knob = root.querySelector<HTMLElement>("#t-knob")!, R = 60;
     const curve = (v: number) => 0.3 * v + 0.7 * v * v * v; // fine control near centre, full authority at the edge
     let id = -1, ox = 0, oy = 0, cx = 0, cy = 0;
     const set = (dx: number, dy: number) => {
@@ -138,17 +138,30 @@ export class Input {
     };
     // floating stick: neutral is wherever the thumb lands, so the first touch never jerks the aircraft
     stick.addEventListener("pointerdown", (e) => {
-      id = e.pointerId; stick.setPointerCapture(id); this.touchActive = true;
+      if (id !== -1) return; // one finger per control, so steering, throttle and fire work together
+      id = e.pointerId; stick.setPointerCapture(id); this.touchActive = true; knob.classList.add("on");
       const r = stick.getBoundingClientRect(); ox = e.clientX; oy = e.clientY; cx = ox - (r.left + r.width / 2); cy = oy - (r.top + r.height / 2); set(0, 0);
     });
     stick.addEventListener("pointermove", (e) => { if (e.pointerId === id) set(e.clientX - ox, e.clientY - oy); });
-    const end = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; cx = cy = 0; set(0, 0); this.touchActive = false; } };
+    const end = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; cx = cy = 0; set(0, 0); this.touchActive = false; knob.classList.remove("on"); } };
     stick.addEventListener("pointerup", end); stick.addEventListener("pointercancel", end);
+    // throttle pill: slide up to climb the throttle, down to cut it; springs back to neutral on release
+    const thr = root.querySelector<HTMLElement>("#t-thr")!, tk = thr.firstElementChild as HTMLElement;
+    let tid = -1;
+    const setThr = (y: number) => {
+      const r = thr.getBoundingClientRect(), f = Math.min(1, Math.max(0, (r.bottom - y) / r.height)), v = (f - 0.5) * 2;
+      this.touch.thr = Math.abs(v) < 0.15 ? 0 : v; tk.style.top = `${(1 - f) * 100}%`;
+    };
+    thr.addEventListener("pointerdown", (e) => { if (tid !== -1) return; tid = e.pointerId; thr.setPointerCapture(tid); thr.classList.add("on"); setThr(e.clientY); });
+    thr.addEventListener("pointermove", (e) => { if (e.pointerId === tid) setThr(e.clientY); });
+    const endThr = () => { tid = -1; this.touch.thr = 0; tk.style.top = "50%"; thr.classList.remove("on"); };
+    thr.addEventListener("pointerup", endThr); thr.addEventListener("pointercancel", endThr);
     const hold = (name: string, on: boolean) => {
       if (name === "fire") { this.touch.fire = on; if (on) this.tap("fire"); }
-      else if (name === "thrUp") this.touch.thr = on ? 1 : 0;
-      else if (name === "thrDown") this.touch.thr = on ? -1 : 0;
     };
+    // stuck-input guard for iOS / Android: drop every touch control when the page loses focus
+    const dropAll = () => { id = -1; cx = cy = 0; set(0, 0); this.touchActive = false; knob.classList.remove("on"); endThr(); hold("fire", false); };
+    addEventListener("blur", dropAll); document.addEventListener("visibilitychange", () => { if (document.hidden) dropAll(); });
     for (const b of root.querySelectorAll<HTMLButtonElement>("button")) {
       if (b.dataset.tap) b.addEventListener("pointerdown", (e) => { e.preventDefault(); this.tap(b.dataset.tap as Action); });
       const h = b.dataset.hold;

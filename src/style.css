@@ -121,18 +121,22 @@ body.flying #fly-exit { display: block !important; }
 #help-ov td { padding: 2px 4px; border-bottom: 1px solid var(--border-subtle); }
 #help-ov td button { min-width: 80px; min-height: 30px; padding: 2px 8px; }
 #touch { position: fixed; inset: 0; pointer-events: none; z-index: 7; user-select: none; -webkit-user-select: none; touch-action: none; }
-#t-stick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); width: 150px; height: 150px; border-radius: 50%; background: rgba(255, 255, 255, .08); border: 2px solid rgba(255, 255, 255, .3); pointer-events: auto; touch-action: none; }
-#t-knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px; border-radius: 50%; background: rgba(255, 90, 31, .4); border: 2px solid var(--accent-primary); }
-#t-btns { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; pointer-events: auto; }
-#t-btns button { height: 56px; font-weight: 700; background: var(--bg-glass); touch-action: none; }
-#t-btns .fire { background: var(--accent-danger); border-color: var(--accent-danger); }
-#t-btns .assist { grid-column: 1 / -1; height: 40px; opacity: .7; }
-#t-btns .assist.on { opacity: 1; }
-@media (max-width: 420px) {
-  #t-stick { width: 124px; height: 124px; }
-  #t-btns { grid-template-columns: repeat(3, 54px); gap: 6px; }
-  #t-btns button { height: 50px; padding: 4px; font-size: 12px; }
-}
+#t-stick { position: absolute; left: 0; bottom: 0; width: 52%; height: 62%; pointer-events: auto; touch-action: none; } /* whole lower-left is the aim zone; the ring appears where the thumb lands */
+#t-knob { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px; border-radius: var(--radius-pill); background: rgba(255, 90, 31, .28); border: 2px solid var(--accent-primary); opacity: 0; transition: opacity .12s; }
+#t-knob.on { opacity: 1; }
+#t-thr { position: absolute; right: max(14px, env(safe-area-inset-right)); top: 22%; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); width: 52px; border-radius: var(--radius-pill); background: var(--bg-glass); border: 1px solid var(--border-subtle); pointer-events: auto; touch-action: none; }
+#t-thr::before { content: "THR"; position: absolute; top: -20px; left: 0; right: 0; text-align: center; font: 700 11px var(--font-mono); color: var(--text-muted); }
+#t-thr i { position: absolute; left: 4px; right: 4px; top: 50%; height: 44px; margin-top: -22px; border-radius: var(--radius-pill); background: var(--text-light); }
+#t-thr.on i { background: var(--accent-primary); }
+#t-btns { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: auto; }
+#t-btns .fire { min-width: 132px; height: 60px; font-size: 17px; font-weight: 800; background: var(--accent-danger); border-color: var(--accent-danger); touch-action: none; }
+#t-btns .t-mini { display: flex; gap: 6px; }
+#t-btns .t-mini button { min-height: 40px; min-width: 52px; padding: 0 12px; font-size: 12px; background: var(--bg-glass); touch-action: none; }
+#t-btns .assist.on { background: var(--accent-primary); }
+#mapctl { position: fixed; right: 12px; bottom: calc(var(--sheet-h) + var(--bottom-safe) + var(--vv-b) + 14px); z-index: 9; display: flex; flex-direction: column; gap: 8px; }
+#mapctl button { width: 46px; height: 46px; min-height: 0; padding: 0; font-size: 20px; background: var(--bg-glass); backdrop-filter: blur(8px); box-shadow: var(--shadow-float); }
+body.flying #mapctl { display: none; }
+@media (min-width: 900px), (orientation: landscape) and (max-height: 560px) { #mapctl { bottom: calc(18px + var(--bottom-safe) + var(--vv-b)); } }
 
 /* ==== floating attack menu (#fmenu): translucent scrim + white pill buttons ==== */
 #fmenu { position: fixed; z-index: 12; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - var(--top) - 16px); display: flex; flex-direction: column;
