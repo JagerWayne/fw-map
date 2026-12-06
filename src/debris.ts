@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { toon } from "./gfx/pixel.ts";
 import { CELL, Removed, Terrain, view, WU } from "./terrain.ts";
 
 export const MAX_DEBRIS = 5000;
@@ -20,7 +21,7 @@ export class Debris {
   wind = { x: 0, z: 0 }; // m/s
 
   constructor(private terrain: Terrain) {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), MAX_DEBRIS);
+    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), toon(), MAX_DEBRIS);
     this.mesh.frustumCulled = false;
     this.hideAll();
   }

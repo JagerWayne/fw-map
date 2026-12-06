@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { toon } from "./gfx/pixel.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Impact, Shot, stepShot, Weapon } from "./sim/weapons.ts";
 import { Terrain, view, WU } from "./terrain.ts";
@@ -22,8 +23,8 @@ function shape(s: Shape) {
 }
 const SHAPES = Object.fromEntries((Object.keys(LEN) as Shape[]).map((s) => [s, shape(s)])) as Record<Shape, THREE.BufferGeometry>;
 const MATS: Record<Shape, THREE.Material> = {
-  bomb: new THREE.MeshLambertMaterial({ color: 0x5d6448 }), rocket: new THREE.MeshLambertMaterial({ color: 0xd8dcd8 }),
-  shell: new THREE.MeshLambertMaterial({ color: 0x8a7d48 }), mortar: new THREE.MeshLambertMaterial({ color: 0x4f5a3c }),
+  bomb: toon(0x5d6448), rocket: toon(0xd8dcd8),
+  shell: toon(0x8a7d48), mortar: toon(0x4f5a3c),
 };
 const FLAME = new THREE.ConeGeometry(0.45, 3, 8).rotateX(-Math.PI / 2).translate(0, 0, -7.5);
 const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });

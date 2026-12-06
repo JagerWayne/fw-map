@@ -9,6 +9,9 @@ import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
 import { Ships } from "./ships.ts";
 import { createShell, type Mode } from "./ui/shell.ts";
+import { HAZE, PixelPass, skyTexture } from "./gfx/pixel.ts";
+import { createSea } from "./gfx/water.ts";
+import { Clouds } from "./gfx/clouds.ts";
 import { createStrike } from "./strike.ts";
 import type { Ctx, Site } from "./ctx.ts";
 import { Debris, MAX_DEBRIS } from "./debris.ts";
@@ -35,10 +38,12 @@ if (!sites.length) {
 
 // ---- scene ----------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2)); // phones: cap fill rate
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // only beacons render at this res; the scene goes through the low-res pixel pass
+const pixel = new PixelPass(renderer);
 $("app").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1824);
+scene.background = skyTexture();
+scene.fog = new THREE.Fog(HAZE, 600, 3000); // retuned every frame from camera distance (see loop)
 const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 6000);
 const mid = toXZ(14.43, 35.93);
 camera.position.set(mid[0] * WU, 330, mid[1] * WU + 330);
@@ -46,17 +51,18 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(mid[0] * WU, 0, mid[1] * WU);
 controls.enableDamping = true; controls.maxPolarAngle = 1.45; controls.minDistance = 3; controls.maxDistance = 1800;
 
-scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x6b5a40, 1.6));
-const sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+scene.add(new THREE.HemisphereLight(0xdff0ff, 0x6a8a50, 1.5));
+const sun = new THREE.DirectionalLight(0xfff4dc, 2.6);
 sun.position.set(-300, 500, 200);
 scene.add(sun);
 
 const hbuf = await (await fetch(heightsUrl)).arrayBuffer(); // 4-byte header (cols, rows) then Int16 metres
 const terrain = new Terrain(new Int16Array(hbuf, 4));
 scene.add(terrain.group);
-const sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2),
-  new THREE.MeshLambertMaterial({ color: 0x1b5f8f }));
-sea.position.set((COLS / 2) * 1, 0.5 * WU * view.ve, (ROWS / 2) * 1);
+const water = createSea(terrain.seaDist, COLS, ROWS), sea = water.mesh;
+const clouds = new Clouds(terrain, LOW_QUALITY ? 18 : 34);
+scene.add(clouds.group);
+sea.position.set(0, 0.5 * WU * view.ve, 0); // plane centred on the origin; the shader maps world x/z onto the grid
 scene.add(sea);
 
 const debris = new Debris(terrain);
@@ -71,7 +77,7 @@ ships.onSunk = (label) => ctx.toast(`${label} sunk (${ships.sunk}/${ships.total}
 
 // ---- markers --------------------------------------------------------------
 const markerRoot = new THREE.Group();
-scene.add(markerRoot);
+pixel.overlay.add(markerRoot); // beacons stay crisp at full resolution, drawn over the pixel image
 const pickables: THREE.Object3D[] = [];
 const pinMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b });
 function addMarker(s: Site) {
@@ -378,8 +384,9 @@ const flight = createFlight(ctx, projectiles);
 // ---- loop -----------------------------------------------------------------
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
+  pixel.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  blast.setViewport(innerHeight * renderer.getPixelRatio(), camera.fov);
+  blast.setViewport(pixel.height, camera.fov); // smoke point sizes are in render-target pixels
 }
 addEventListener("resize", resize);
 // quality: Low = 80 m voxel columns (see terrain.ts). The grid is fixed at load, so toggling reloads the page.
@@ -408,13 +415,18 @@ function loop() {
   if (bomb && !sdt) sound.whistle(0, 0);
   else if (bomb) { const d = camera.position.distanceTo(projectiles.worldPos(bomb)); sound.whistle(Math.max(0, 1 - d / 400), 600 + 2 * Math.hypot(bomb.s.vx, bomb.s.vy, bomb.s.vz)); }
   else sound.whistle(0, 0);
+  water.update(sdt, windMs()); clouds.update(sdt, windMs());
   ships.update(sdt); debris.update(sdt); blast.update(sdt); shake.update(dt); projectiles.update(sdt);
   if (flight.active) flight.update(dt); else strike.update(dt);
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
   markerRoot.children.forEach((m) => m.scale.setScalar(sc));
+  markerRoot.visible = !flight.active; // overlay ignores scene depth, so beacons would show through terrain in flight
   camera.position.add(shake.off);
-  renderer.render(scene, camera);
+  // haze: far enough to keep the map clear, close enough in flight to soften the horizon
+  const fogD = flight.active ? 25 : camera.position.distanceTo(controls.target);
+  const fog = scene.fog as THREE.Fog; fog.near = flight.active ? 200 : fogD * 1.8; fog.far = flight.active ? 1100 : fogD * 5 + 400;
+  pixel.render(scene, camera);
   camera.position.sub(shake.off);
   frames++; acc += dt;
   if (acc >= 0.5) { fpsEl.textContent = `${Math.round(frames / acc)} fps`; frames = 0; acc = 0; }
@@ -441,6 +453,9 @@ const aBtn = $("assist-btn"), showAssist = () => (aBtn.textContent = `Flight ass
 showAssist();
 aBtn.onclick = () => { flight.toggleAssist(); showAssist(); };
 $("keys-btn").onclick = () => flight.showHelp();
+const pxIn = $<HTMLInputElement>("px");
+pxIn.value = String(pixel.px); $("px-v").textContent = pxIn.value;
+pxIn.oninput = () => { pixel.setPx(+pxIn.value); $("px-v").textContent = pxIn.value; resize(); };
 if (!localStorage.getItem("fw-map.seen")) {
   localStorage.setItem("fw-map.seen", "1");
   setTimeout(() => ctx.toast(TOUCH ? "Tap a red beacon to set a charge · Strike to fire weapons · Fly to pilot" : "Click a red beacon to set a charge · Strike to fire weapons · Fly to pilot"), 800);

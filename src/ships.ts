@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { toon } from "./gfx/pixel.ts";
 import { BlastInput, overpressureAtGround } from "./sim/blastPhysics.ts";
 import { toXZ, view, WU } from "./terrain.ts";
 
@@ -33,8 +34,8 @@ export class Ships {
   constructor() {
     for (const f of FLEET) {
       const t = TYPES[f.kind], L = t.len, g = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(L * 0.15, L * 0.08, L).translate(0, L * 0.04, 0), new THREE.MeshLambertMaterial({ color: t.color }));
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(L * 0.12, L * 0.07, L * 0.18).translate(0, L * 0.115, L * 0.28), new THREE.MeshLambertMaterial({ color: 0xdddddd }));
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(L * 0.15, L * 0.08, L).translate(0, L * 0.04, 0), toon(t.color));
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(L * 0.12, L * 0.07, L * 0.18).translate(0, L * 0.115, L * 0.28), toon(0xdddddd));
       g.add(hull, bridge);
       g.scale.setScalar(WU * SHIP_SCALE);
       this.group.add(g);
@@ -54,7 +55,7 @@ export class Ships {
       s.group.position.set(s.x * WU, 0.5 * WU * view.ve - s.sinkT * WU * SHIP_SCALE * TYPES[s.kind].len * 0.02, s.z * WU);
       s.group.rotation.set(0, Math.atan2(-vx, -vz), 0, "YXZ");
       s.group.rotateZ(Math.min(1.3, s.damage * 0.35 + s.sinkT * 0.25)); // list to port as it takes damage
-      (s.hull.material as THREE.MeshLambertMaterial).color.setHex(TYPES[s.kind].color).multiplyScalar(1 - 0.6 * Math.min(1, s.damage));
+      (s.hull.material as THREE.MeshToonMaterial).color.setHex(TYPES[s.kind].color).multiplyScalar(1 - 0.6 * Math.min(1, s.damage));
     }
   }
 

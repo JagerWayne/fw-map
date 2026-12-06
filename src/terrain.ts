@@ -1,4 +1,5 @@
 ﻿import * as THREE from "three";
+import { toon } from "./gfx/pixel.ts";
 
 // Local equirectangular grid. x = metres east of LON0, z = metres SOUTH of LAT1 (so +z is south).
 export const LON0 = 14.18, LON1 = 14.58, LAT0 = 35.78, LAT1 = 36.08;
@@ -49,6 +50,11 @@ const hash = (i: number, j: number) => {
 };
 export interface Removed { x: number; y: number; z: number; color: THREE.Color; n: number }
 
+// Stylised "green islands" palette (pixel-art reference), sRGB hex
+const GREENS = [0x6cc644, 0x58b83a, 0x7fd04c, 0x4fae36, 0x8fd558].map((h) => new THREE.Color(h));
+const HIGH = new THREE.Color(0xa6cc5e), SAND = new THREE.Color(0xf2dc98), CLIFF = new THREE.Color(0xc9a46e), TOWN = new THREE.Color(0xa9bf6a); // village ground: dry green, so the houses read as clusters
+const TREE = [0x2f7f2b, 0x27702a, 0x3a8c30].map((h) => new THREE.Color(h));
+const HOUSE = [0xf7efd8, 0xeadbb5, 0xffffff, 0xd8b98a, 0xc8724a].map((h) => new THREE.Color(h));
 const CH = 64; // cells per chunk side; each chunk is its own frustum-culled InstancedMesh
 const NCX = Math.ceil(COLS / CH), NCY = Math.ceil(ROWS / CH);
 
@@ -58,6 +64,15 @@ export class Terrain {
   land = new Uint8Array(COLS * ROWS);
   urban = new Uint8Array(COLS * ROWS);
   col = new Float32Array(COLS * ROWS * 3); // current colour per cell
+  coast = new Uint8Array(COLS * ROWS); // land cell touching the sea
+  cliff = new Uint8Array(COLS * ROWS); // steep land cell
+  /** Distance from the nearest land in cells (0 on land, capped at 255), for the shallow-water bands. */
+  seaDist = new Uint8Array(COLS * ROWS);
+  // props: at most one tree or house per cell, drawn as two instanced meshes on top of the columns
+  private propId = new Int32Array(COLS * ROWS).fill(-1);
+  private propH = new Float32Array(COLS * ROWS);
+  private propCells: number[][] = [[], []]; // [trees, houses] -> cell index per instance
+  private props: THREE.InstancedMesh[] = [];
   inst = new Int32Array(COLS * ROWS).fill(-1); // instance id inside the cell's chunk
   group = new THREE.Group();
   private chunks: (THREE.InstancedMesh | null)[] = new Array(NCX * NCY).fill(null);
@@ -85,6 +100,30 @@ export class Terrain {
       }
       if (n * 2 >= tot && n > 0) { const k = j * COLS + i; this.h0[k] = this.h[k] = Math.round(sum / n); this.land[k] = 1; }
     }
+    // coast, cliffs, sea distance (BFS out from the land)
+    const T = 18 * (CELL / BASE_CELL);
+    const q: number[] = [];
+    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+      const k = j * COLS + i;
+      if (!this.land[k]) { this.seaDist[k] = 255; continue; }
+      q.push(k);
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj;
+        const nk = a < 0 || b < 0 || a >= COLS || b >= ROWS ? -1 : b * COLS + a;
+        if (nk < 0 || !this.land[nk]) this.coast[k] = 1;
+        else if (Math.abs(this.h0[nk] - this.h0[k]) > T) this.cliff[k] = 1;
+      }
+    }
+    for (let h = 0; h < q.length; h++) {
+      const k = q[h], i = k % COLS, j = (k / COLS) | 0, d = this.seaDist[k];
+      if (d >= 254) continue;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= COLS || b >= ROWS) continue;
+        const nk = b * COLS + a;
+        if (this.seaDist[nk] > d + 1) { this.seaDist[nk] = d + 1; q.push(nk); }
+      }
+    }
     for (const l of LOCALITIES) {
       const i0 = Math.max(0, Math.floor((l.x - l.r) / CELL)), i1 = Math.min(COLS - 1, Math.ceil((l.x + l.r) / CELL));
       const j0 = Math.max(0, Math.floor((l.z - l.r) / CELL)), j1 = Math.min(ROWS - 1, Math.ceil((l.z + l.r) / CELL));
@@ -97,15 +136,55 @@ export class Terrain {
   private chunkOf(k: number) { return (Math.floor(k / COLS / CH)) * NCX + Math.floor((k % COLS) / CH); }
 
   private colorFor(k: number) {
-    const jit = 0.92 + 0.16 * hash(k, 7), hh = this.h0[k];
-    let r: number, g: number, b: number;
-    if (this.urban[k]) { r = 0.83 * jit; g = 0.8 * jit; b = 0.72 * jit; }
-    else {
-      const q = hash(k >> 3, 3) * 0.5 + Math.min(1, hh / 250) * 0.3;
-      r = (0.74 - 0.18 * q) * jit; g = (0.66 + 0.02 * q) * jit; b = (0.45 - 0.05 * q) * jit;
+    const i = k % COLS, j = (k / COLS) | 0, c = this.tmp;
+    if (this.coast[k]) c.copy(SAND);
+    else if (this.cliff[k]) c.copy(CLIFF);
+    else if (this.urban[k]) c.copy(TOWN);
+    else { // patchwork fields, staggered rows, some striped like terraces
+      const s = CELL === BASE_CELL ? 1 : 0.5, fj = Math.floor((j * s) / 9), fi = Math.floor((i * s + (fj % 2) * 6) / 13), hp = hash(fi, fj);
+      c.copy(GREENS[Math.floor(hp * GREENS.length)]).lerp(HIGH, Math.min(0.6, Math.max(0, (this.h0[k] - 120) / 250)));
+      if (hp > 0.55 && Math.floor(j * s) % 2 === 0) c.multiplyScalar(0.9); // terrace stripes
     }
-    this.col.set([r, g, b], k * 3);
+    c.multiplyScalar(0.96 + 0.08 * hash(k, 7));
+    this.col.set([c.r, c.g, c.b], k * 3);
   }
+
+  /** Trees on open ground, houses in towns. One per cell at most. */
+  private buildProps() {
+    // houses on a ~120 m lattice so each reads as a block at map zoom; trees clumped into small woods
+    const step = Math.max(1, Math.round(120 / CELL)), w = 0.8 * step;
+    const tree = new THREE.BoxGeometry(0.9, 1, 0.9).translate(0, 0.5, 0), house = new THREE.BoxGeometry(w, 1, w * 0.8).translate(0, 0.5, 0);
+    const wood = Math.max(1, Math.round(200 / CELL));
+    for (let k = 0; k < this.land.length; k++) {
+      if (!this.land[k] || this.coast[k]) continue;
+      const i = k % COLS, j = (k / COLS) | 0, r = hash(k, 11);
+      if (this.urban[k]) {
+        if (i % step === 0 && j % step === 0 && r < 0.8) { this.propCells[1].push(k); this.propH[k] = 8 + 12 * hash(k, 13); }
+      } else if (!this.cliff[k] && (hash(Math.floor(i / wood), Math.floor(j / wood) + 999) > 0.86 ? r < 0.6 : r < 0.006)) {
+        this.propCells[0].push(k); this.propH[k] = 10 + 6 * hash(k, 17);
+      }
+    }
+    [tree, house].forEach((geo, kind) => {
+      const cells = this.propCells[kind], mesh = new THREE.InstancedMesh(geo, toon(), Math.max(1, cells.length));
+      mesh.count = cells.length; mesh.frustumCulled = false;
+      const pal = kind ? HOUSE : TREE;
+      cells.forEach((k, id) => { this.propId[k] = id; mesh.setColorAt(id, pal[Math.floor(hash(k, 19) * pal.length)]); });
+      this.props.push(mesh); this.group.add(mesh);
+    });
+    for (const cells of this.propCells) for (const k of cells) this.setProp(k, true);
+  }
+
+  private setProp(k: number, visible: boolean) {
+    const id = this.propId[k];
+    if (id < 0) return;
+    const kind = this.urban[k] ? 1 : 0, i = k % COLS, j = (k / COLS) | 0;
+    const s = visible ? 1 : 0, rot = hash(k, 23) * Math.PI;
+    this.m4.makeRotationY(rot).scale(new THREE.Vector3(s, Math.max(0.01, this.propH[k] * WU * view.ve) * s, s))
+      .setPosition(i + 0.5, Math.max(this.h[k], 0.2) * WU * view.ve, j + 0.5);
+    this.props[kind].setMatrixAt(id, this.m4);
+  }
+  private propsDirty() { for (const m of this.props) m.instanceMatrix.needsUpdate = true; }
+  private propVisible = new Uint8Array(COLS * ROWS).fill(1);
 
   private setInstance(k: number) {
     const mesh = this.chunks[this.chunkOf(k)]!, i = k % COLS, j = (k / COLS) | 0;
@@ -119,7 +198,7 @@ export class Terrain {
   }
 
   private build() {
-    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = new THREE.MeshLambertMaterial();
+    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = toon();
     for (let k = 0; k < this.land.length; k++) if (this.land[k]) this.chunkCells[this.chunkOf(k)].push(k);
     this.chunkCells.forEach((cells, c) => {
       if (!cells.length) return;
@@ -130,6 +209,7 @@ export class Terrain {
       cells.forEach((k) => { this.setInstance(k); this.setColor(k); });
     });
     this.updateBounds();
+    this.buildProps();
   }
 
   /** Tight-ish culling sphere per chunk; heights only ever decrease so max height stays valid. */
@@ -147,8 +227,9 @@ export class Terrain {
   setVE(ve: number) {
     if (view.ve === ve) return;
     view.ve = ve;
-    for (const k of this.land.keys()) if (this.land[k]) this.setInstance(k);
+    for (const k of this.land.keys()) if (this.land[k]) { this.setInstance(k); this.setProp(k, this.propVisible[k] === 1); }
     this.chunks.forEach((m) => { if (m) m.instanceMatrix.needsUpdate = true; });
+    this.propsDirty();
     this.updateBounds();
   }
 
@@ -191,16 +272,21 @@ export class Terrain {
       this.col.set([this.tmp.r, this.tmp.g, this.tmp.b], k * 3);
       this.setColor(k);
       this.setInstance(k);
+      if (f > 0.45 || (rv > 0 && r <= rv)) this.propVisible[k] = 0; // flattened / burnt
+      this.setProp(k, this.propVisible[k] === 1);
       this.dirty.add(this.chunkOf(k));
     }
     for (const c of this.dirty) { const m = this.chunks[c]!; m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; }
     this.dirty.clear();
+    this.propsDirty();
     return out;
   }
 
   reset() {
     this.h.set(this.h0);
-    for (const k of this.land.keys()) if (this.land[k]) { this.colorFor(k); this.setColor(k); this.setInstance(k); }
+    this.propVisible.fill(1);
+    for (const k of this.land.keys()) if (this.land[k]) { this.colorFor(k); this.setColor(k); this.setInstance(k); this.setProp(k, true); }
+    this.propsDirty();
     this.chunks.forEach((m) => { if (m) { m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true; } });
   }
 

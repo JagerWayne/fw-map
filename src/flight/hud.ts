@@ -1,4 +1,8 @@
-export interface HudState {
+import { drawCockpit, type Instruments } from "./cockpit.ts";
+
+const HPX = 2; // the HUD canvas is drawn at half resolution and upscaled with hard edges (pixel-art look)
+
+export interface HudState extends Pick<Instruments, "minimap"> {
   speedKmh: number; altAsl: number; agl: number; headingDeg: number; pitchDeg: number; rollDeg: number;
   throttle: number; stall: boolean; weapon: string; ammo: number; cam: string; paused: boolean; mouse: boolean;
   assist: boolean; compact: boolean; warn: string; pipper: { x: number; y: number } | null; etaS: number | null; fovDeg: number;
@@ -17,11 +21,12 @@ export class FlightHud {
     addEventListener("resize", () => this.resize());
     this.resize();
   }
-  private resize() { this.c.width = innerWidth; this.c.height = innerHeight; }
+  private resize() { this.c.width = Math.ceil(innerWidth / HPX); this.c.height = Math.ceil(innerHeight / HPX); }
   show(v: boolean) { this.c.hidden = !v; }
 
   draw(s: HudState) {
-    const g = this.g, W = this.c.width, H = this.c.height, cx = W / 2, cy = H / 2;
+    const g = this.g, W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2, pit = s.cam === "COCKPIT";
+    g.setTransform(1 / HPX, 0, 0, 1 / HPX, 0, 0); // draw in CSS pixels
     g.clearRect(0, 0, W, H);
     g.strokeStyle = GREEN; g.fillStyle = GREEN; g.lineWidth = 1.5; g.font = "14px ui-monospace, monospace"; g.shadowColor = "#000"; g.shadowBlur = 3;
 
@@ -56,6 +61,8 @@ export class FlightHud {
     g.beginPath(); g.moveTo(cx - 6, 34); g.lineTo(cx + 6, 34); g.lineTo(cx, 42); g.closePath(); g.fill();
     g.font = "bold 16px ui-monospace, monospace"; g.fillText(String(Math.round(hd) % 360).padStart(3, "0") + "°", cx, 26);
 
+    if (pit) { this.tail(g, s, W, H); drawCockpit(g, W, H, s); this.hint(g, s, W, H); return; }
+
     // speed / altitude / throttle
     g.font = "15px ui-monospace, monospace"; g.textAlign = "left";
     const m = s.compact ? 14 : 40;
@@ -74,6 +81,12 @@ export class FlightHud {
     g.fillText(`CAM  ${s.cam}${s.mouse ? "   MOUSE" : ""}${s.assist ? "   ASSIST" : ""}`, lx, wy + 22);
     if (!s.compact) { g.fillStyle = "#cfe"; g.fillText("H: controls   G: assist   Esc: map", lx, wy + 44); g.fillStyle = GREEN; }
 
+    this.tail(g, s, W, H);
+    this.hint(g, s, W, H);
+  }
+
+  private tail(g: CanvasRenderingContext2D, s: HudState, W: number, H: number) {
+    const cx = W / 2;
     // bomb / rocket impact pipper
     if (s.pipper) {
       const { x, y } = s.pipper;
@@ -85,5 +98,17 @@ export class FlightHud {
     // warnings
     const warn = s.paused ? "PAUSED" : s.stall ? "STALL" : s.warn;
     if (warn) { g.textAlign = "center"; g.font = "bold 28px ui-monospace, monospace"; g.fillStyle = "#ff5a4a"; g.fillText(warn, cx, H * 0.28); }
+  }
+
+  /** One-line control hints along the bottom (top in the cockpit), keyboard players only. */
+  private hint(g: CanvasRenderingContext2D, s: HudState, W: number, H: number) {
+    if (s.compact) return;
+    const txt = "W/S PITCH · A/D ROLL · SHIFT/CTRL THROTTLE · SPACE FIRE · R WEAPON · C CAMERA · DRAG LOOK · H HELP";
+    const y = s.cam === "COCKPIT" ? H * 0.032 : H - 10;
+    g.save(); g.shadowBlur = 0; g.font = "11px ui-monospace, monospace"; g.textAlign = "center";
+    const w = g.measureText(txt).width + 16;
+    if (s.cam !== "COCKPIT") { g.fillStyle = "#0b1824aa"; g.fillRect(W / 2 - w / 2, y - 12, w, 16); }
+    g.fillStyle = "#e8f0f8"; g.fillText(txt, W / 2, y);
+    g.restore();
   }
 }

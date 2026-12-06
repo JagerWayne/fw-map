@@ -4,12 +4,14 @@ import { Input } from "../input.ts";
 import type { Projectiles } from "../projectiles.ts";
 import { ROCKET_LAUNCH_MS, simulate, weaponById } from "../sim/weapons.ts";
 import { CELL, COLS, LAT1, LON0, ROWS, toXZ, view, WU } from "../terrain.ts";
-import { Aircraft, STALL_MS } from "./aircraft.ts";
+import { Aircraft, STALL_MS, WINGTIP } from "./aircraft.ts";
 import { FlightHud } from "./hud.ts";
+import { buildMinimap } from "./cockpit.ts";
 
 const LOADOUT: [string, number][] = [["mk82", 12], ["mk81", 12], ["sdb", 8], ["mk83", 4], ["mk84", 2], ["hydra70", 38], ["hellfire", 4], ["maverick", 2], ["grandslam", 1], ["moab", 1]];
 const MODEL_SCALE = 3; // aircraft model is drawn 3x so it reads from the chase camera
-const CAMS = ["CHASE", "COCKPIT", "WEAPON"];
+const CAMS = ["CHASE", "COCKPIT", "OVERHEAD", "WEAPON"];
+const NORTH = new THREE.Vector3(0, 0, -1);
 const PAD = 15000; // soft area limit around the map, m
 const AXIS_X = new THREE.Vector3(1, 0, 0), AXIS_Y = new THREE.Vector3(0, 1, 0);
 
@@ -23,6 +25,30 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
   document.body.append(help, touch);
   const TOUCH = matchMedia("(pointer: coarse)").matches;
   let onExit = () => {};
+  const MAP_STEP = 3, minimap = buildMinimap(ctx.terrain.land, COLS, ROWS, MAP_STEP);
+  // white wingtip vapour trails (pixel-art reference): a ring buffer of tip positions per wing
+  const TRAIL_N = 90, trails = [-1, 1].map(() => {
+    const pos = new Float32Array(TRAIL_N * 3), g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setDrawRange(0, 0);
+    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, fog: false }));
+    line.frustumCulled = false; line.visible = false; ctx.scene.add(line);
+    return { pos, line, n: 0 };
+  });
+  let trailT = 0;
+  const tip = new THREE.Vector3();
+  function updateTrails(dt: number) {
+    const on = active && !crashed && camMode !== 1;
+    for (const t of trails) t.line.visible = on && t.n > 1;
+    if (!on) { for (const t of trails) t.n = 0; return; }
+    if ((trailT -= dt) > 0) return;
+    trailT = 0.035;
+    trails.forEach((t, s) => {
+      tip.set(WINGTIP.x * (s ? 1 : -1), WINGTIP.y, WINGTIP.z).multiplyScalar(MODEL_SCALE).applyQuaternion(ac.q).add(ac.pos).multiplyScalar(WU);
+      if (t.n === TRAIL_N) t.pos.copyWithin(0, 3); else t.n++;
+      t.pos.set([tip.x, tip.y, tip.z], (t.n - 1) * 3);
+      t.line.geometry.setDrawRange(0, t.n); t.line.geometry.getAttribute("position").needsUpdate = true;
+    });
+  }
 
   let active = false, paused = false, crashed = false, crashT = 0, camMode = 0, wi = 0, cooldown = 0, side = 1, frame = 0, warnT = 0;
   let ammo: Record<string, number> = Object.fromEntries(LOADOUT);
@@ -85,6 +111,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     if (!active) return;
     ctx.sound.engine(0, false);
     active = false; input.enabled = false; help.hidden = true; hud.show(false); touch.hidden = true;
+    for (const t of trails) { t.n = 0; t.line.visible = false; }
     ctx.setVE(2);
     ctx.controls.enabled = true;
     ctx.camera.near = 0.5; ctx.camera.up.set(0, 1, 0); ctx.camera.updateProjectionMatrix();
@@ -140,11 +167,15 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       ctx.camera.quaternion.copy(ac.q).multiply(rotQ.setFromAxisAngle(AXIS_Y, look.yaw)).multiply(rotQ2.setFromAxisAngle(AXIS_X, -look.pitch));
       return;
     }
-    const lead = camMode === 2 ? projectiles.lead : undefined;
+    const lead = camMode === 3 ? projectiles.lead : undefined;
     if (lead) {
       projectiles.worldPos(lead, lookAt);
       tmp.set(lead.s.vx, lead.s.vy, lead.s.vz).normalize();
       camPos.lerp(tmp.multiplyScalar(-120 * WU).add(lookAt).add(new THREE.Vector3(0, 30 * WU, 0)), k);
+    } else if (camMode === 2 && !crashed) { // overhead: look straight down on the jet, north up
+      camPos.lerp(tmp.copy(ac.pos).add(new THREE.Vector3(0, 700 * look.zoom, 0)).multiplyScalar(WU), k);
+      lookAt.copy(ac.pos).multiplyScalar(WU);
+      ctx.camera.up.lerp(NORTH, 1 - Math.exp(-4 * dt)).normalize();
     } else if (!crashed) {
       const off = tmp.copy(f).multiplyScalar(-130).addScaledVector(u, 35).multiplyScalar(look.zoom)
         .applyAxisAngle(ac.right, look.pitch).applyAxisAngle(u, look.yaw);
@@ -199,6 +230,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       }
       ctx.sound.engine(ac.throttle, !paused && !crashed);
       if (!paused && !crashed && (ac.stalled || (ac.pos.y - hf(ac.pos.x, ac.pos.z) < 150 && ac.forward.y < -0.05)) && (warnT -= dt) <= 0) { ctx.sound.tick(true); warnT = 0.5; }
+      updateTrails(paused ? 0 : dt);
       if (!ptrs.size && (look.idle += dt) > 1.5) { const e = Math.exp(-2 * dt); look.yaw *= e; look.pitch *= e; } // drift back behind the tail
       updateCamera(dt);
       if (frame++ % 2 === 0 && !crashed) updatePipper();
@@ -207,7 +239,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       hud.draw({
         speedKmh: ac.speed * 3.6, altAsl: ac.pos.y, agl: ac.pos.y - gh, headingDeg: ac.headingDeg, pitchDeg: ac.pitchDeg, rollDeg: ac.rollDeg,
         throttle: ac.throttle, stall: ac.stalled && !crashed, weapon: weaponById(wid).label, ammo: ammo[wid], cam: CAMS[camMode],
-        paused, mouse: input.mouseOn, assist: input.assist, compact: TOUCH, pipper: crashed ? null : pipper, etaS: eta, fovDeg: ctx.camera.fov,
+        paused, mouse: input.mouseOn, minimap: { canvas: minimap, u: ac.pos.x / (COLS * CELL), v: ac.pos.z / (ROWS * CELL) }, assist: input.assist, compact: TOUCH, pipper: crashed ? null : pipper, etaS: eta, fovDeg: ctx.camera.fov,
         warn: crashed ? "CRASHED" : ac.pos.y - gh < 150 && ac.forward.y < -0.05 ? "PULL UP" : outside ? "LEAVING AREA" : "",
       });
     },

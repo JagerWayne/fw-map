@@ -68,6 +68,9 @@
     </div>
     <div id="tab-settings" class="tab" hidden>
       <button id="quality" title="Low quality uses 80 m voxel columns (half resolution) for more fps">Quality: High</button>
+      <label>Pixel size: <b id="px-v">3</b>× <small>(bigger = chunkier and faster)</small>
+        <input id="px" type="range" min="1" max="4" value="3" />
+      </label>
       <label>Visual scale ×<b id="vs-v">1</b> <small>(crater / fireball size only; metrics stay true)</small>
         <input id="vs" type="range" min="1" max="10" value="1" />
       </label>

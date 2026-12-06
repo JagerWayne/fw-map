@@ -27,6 +27,10 @@ npm run build
 - **Quality**: Low = 80 m columns (half resolution); saved in localStorage.
 - Weapon figures are rounded public values; ship damage thresholds are rough guesses. Approximate.
 
+## Look
+
+Pixel-art style: the scene renders at reduced resolution, 1× to 4× chunky pixels (Settings → Pixel size), with toon lighting, dark outlines at depth edges and dithered colour steps. Lush green islands with sand rims, woods and white-walled towns; the sea shades from surf to deep blue with drifting wave flecks; clouds drift with the wind and cast shadows. Flight cameras (C): chase, pixel cockpit with instruments and moving map, overhead, weapon.
+
 ## Data
 - Factory sites: Government of Malta fireworks-factories register (data.gov.mt), via SafeZone Malta. Refresh with `npm run extract` (see `scripts/extract.mjs`).
 - Terrain: OpenStreetMap coastline (© OpenStreetMap contributors, ODbL) + AWS Terrarium elevation tiles (SRTM-derived). Rebuild with `npm run terrain`; output is committed as `src/data/malta-height.bin`.

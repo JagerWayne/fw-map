@@ -1,5 +1,17 @@
 import * as THREE from "three";
 import type { FlightInput } from "../input.ts";
+import { toon } from "../gfx/pixel.ts";
+
+/** Wingtip offsets in model space (metres, before MODEL_SCALE), used for the vapour trails. */
+export const WINGTIP = new THREE.Vector3(6.3, 0, 3.4);
+
+/** Swept wing (right side) as a thin extruded plate; mirrored for the left. Local: forward -Z, right +X. */
+function wingGeo(mirror: boolean) {
+  const s = new THREE.Shape([new THREE.Vector2(0.8, 1.5), new THREE.Vector2(6.4, -2.6), new THREE.Vector2(6.4, -3.8), new THREE.Vector2(0.8, -4.6)]);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.22, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -0.1, 0);
+  if (mirror) g.scale(-1, 1, 1);
+  return g;
+}
 
 const G = 9.81;
 export const STALL_MS = 62, VMAX_MS = 330, VIDLE_MS = 75;
@@ -21,16 +33,28 @@ export class Aircraft {
   private dq = new THREE.Quaternion();
 
   constructor() {
-    const grey = new THREE.MeshLambertMaterial({ color: 0x8c96a0 }), dark = new THREE.MeshLambertMaterial({ color: 0x424a52 });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 12, 10).rotateX(Math.PI / 2), grey);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4, 10).rotateX(-Math.PI / 2).translate(0, 0, -8), grey);
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 3.2), grey); wing.position.set(0, 0, 0.8);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(5, 0.15, 1.6), grey); tail.position.set(0, 0.1, 5.3);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.6, 2), dark); fin.position.set(0, 1.5, 5);
-    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), new THREE.MeshLambertMaterial({ color: 0x1a2a3a })); canopy.scale.set(1, 0.8, 2); canopy.position.set(0, 0.9, -2);
-    this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.7, 5, 8).rotateX(Math.PI / 2).translate(0, 0, 8.5),
-      new THREE.MeshBasicMaterial({ color: 0xff9a30, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.model.add(body, nose, wing, tail, fin, canopy, this.flame);
+    // dark fighter with red accents (pixel-art reference): swept wings, twin canted fins, tinted canopy
+    const dark = toon(0x3a4048), mid = toon(0x50575f), red = toon(0xd2392b), glass = toon(0x16222e, { emissive: 0x0a1a2a });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.3, 12), dark);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4.2, 8).rotateX(-Math.PI / 2).rotateZ(Math.PI / 8).translate(0, 0, -8.1), mid);
+    const wingR = new THREE.Mesh(wingGeo(false), dark), wingL = new THREE.Mesh(wingGeo(true), toon(0x3a4048, { side: THREE.DoubleSide })); // mirrored geometry flips the winding
+    const tipR = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 1.6), red); tipR.position.set(6.3, 0, 3.2);
+    const tipL = tipR.clone(); tipL.position.x = -6.3;
+    const intakeR = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 3), red); intakeR.position.set(1.2, -0.1, -1.5);
+    const intakeL = intakeR.clone(); intakeL.position.x = -1.2;
+    const stab = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.15, 1.8), mid); stab.position.set(0, 0, 5.4);
+    const finR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.8, 2.2), dark); finR.position.set(0.9, 1.5, 4.6); finR.rotation.z = -0.35;
+    const finL = finR.clone(); finL.position.x = -0.9; finL.rotation.z = 0.35;
+    const capR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.5, 1.4), red); capR.position.set(1.35, 2.75, 4.9); capR.rotation.z = -0.35;
+    const capL = capR.clone(); capL.position.x = -1.35; capL.rotation.z = 0.35;
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 6), glass); canopy.scale.set(1, 0.75, 2.4); canopy.position.set(0, 0.85, -3);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 1, 8).rotateX(Math.PI / 2), mid); nozzle.position.set(0, 0, 6.4);
+    this.flame = new THREE.Mesh(new THREE.ConeGeometry(0.75, 5, 8).rotateX(Math.PI / 2).translate(0, 0, 9.4),
+      new THREE.MeshBasicMaterial({ color: 0xff8a20, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.4, 3, 8).rotateX(Math.PI / 2).translate(0, 0, 8.4),
+      new THREE.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.flame.add(core);
+    this.model.add(body, nose, wingR, wingL, tipR, tipL, intakeR, intakeL, stab, finR, finL, capR, capL, canopy, nozzle, this.flame);
   }
 
   reset(pos: THREE.Vector3, headingDeg: number, speed = 150) {
