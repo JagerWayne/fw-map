@@ -217,6 +217,7 @@ $("go").onclick = () => {
   if (!sel || counting) return;
   let n = +el.dl.value;
   sound.tick(); // unlocks audio inside a user gesture
+  if (TOUCH) $("modal").hidden = true; // phones: the sheet would cover the blast; tapping the beacon reopens it
   if (n === 0) return explode();
   setCounting(true);
   $("count").textContent = String(n);
