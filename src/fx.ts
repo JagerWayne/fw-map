@@ -210,15 +210,6 @@ export class Sound {
   private ctx?: AudioContext;
   private eng?: { f: BiquadFilterNode; g: GainNode };
   private whi?: { f: BiquadFilterNode; g: GainNode };
-  private tone?: { o1: OscillatorNode; o2: OscillatorNode; g: GainNode };
-  /** Two slightly detuned sines with a fast flutter: the thin falling-bomb whistle. */
-  private makeTone() {
-    const c = this.ac(), g = c.createGain(), lfo = c.createOscillator(), lg = c.createGain(), o1 = c.createOscillator(), o2 = c.createOscillator();
-    g.gain.value = 0; lfo.frequency.value = 11; lg.gain.value = 0.02; lfo.connect(lg).connect(g.gain);
-    o1.type = "sine"; o2.type = "triangle"; o1.connect(g); o2.connect(g); g.connect(c.destination);
-    o1.start(); o2.start(); lfo.start();
-    return { o1, o2, g };
-  }
   private ac() { return (this.ctx ??= new AudioContext()); }
   /** Create/resume the context; call from a user gesture (mobile browsers block audio until then). */
   unlock() { const c = this.ac(); if (c.state === "suspended") void c.resume(); }
@@ -324,13 +315,9 @@ export class Sound {
     if (this.muted && level > 0) return;
     if (!level && !this.whi) return;
     const c = this.ac();
-    this.tone ??= this.makeTone();
-    const f = Math.min(1900, 380 + pitch * 0.55 * (0.55 + 0.7 * level)); // pitch climbs as the bomb closes in (Doppler-like)
-    this.tone.o1.frequency.setTargetAtTime(f, c.currentTime, 0.08); this.tone.o2.frequency.setTargetAtTime(f * 1.012, c.currentTime, 0.08);
-    this.tone.g.gain.setTargetAtTime(level * 0.07, c.currentTime, level ? 0.08 : 0.03);
-    this.whi ??= this.loop("bandpass", 3);
-    this.whi.f.frequency.setTargetAtTime(Math.min(900, pitch * 0.5), c.currentTime, 0.1); // half the old tone, capped: no shriek
-    this.whi.g.gain.setTargetAtTime(level * 0.25, c.currentTime, 0.1);
+    this.whi ??= this.loop("bandpass", 0.6); // low Q: broad airy shoosh, no tone
+    this.whi.f.frequency.setTargetAtTime(Math.min(1200, 300 + pitch * 0.6), c.currentTime, 0.1);
+    this.whi.g.gain.setTargetAtTime(level * 0.3, c.currentTime, level ? 0.1 : 0.03);
   }
 }
 
