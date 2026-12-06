@@ -405,7 +405,7 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   const f = $("flash");
   f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
-  sound.impact(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
+  sound.impact(Math.min(1, Math.log10(res.tntKg + 1) / 5), 0);
   shake.add(dCam / 3000, Math.min(0.12, 0.03 * Math.max(0, res.seismicMl - 1)) * sk, 2, 3 + res.seismicMl); // seismic sway: slow, long, arrives with the P-wave
   shell.collapse(); // phones: keep the blast in view; the summary line shows the headline numbers
   updateHud();
