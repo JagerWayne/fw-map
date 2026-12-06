@@ -13,7 +13,7 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   root.id = "strike";
   root.innerHTML = `
     <div id="st-body">
-      <label>Weapon <select id="st-w">${(["shell", "rocket", "bomb"] as const).map((k) => `<optgroup label="${{ shell: "Guns & mortars", rocket: "Rockets & missiles", bomb: "Bombs" }[k]}">${WEAPONS.filter((w) => w.kind === k).map((w) => `<option value="${w.id}">${w.label} · ${w.explosiveKg} kg</option>`).join("")}</optgroup>`).join("")}</select></label>
+      <label>Weapon <select id="st-w">${(["bomb", "rocket", "shell"] as const).map((k) => `<optgroup label="${{ shell: "Guns & mortars", rocket: "Rockets & missiles", bomb: "Bombs" }[k]}">${WEAPONS.filter((w) => w.kind === k).map((w) => `<option value="${w.id}">${w.label} · ${w.explosiveKg} kg</option>`).join("")}</optgroup>`).join("")}</select></label>
       <small id="st-note"></small>
       <div id="st-bomb">
         <label>Release altitude (m): <b id="st-alt-v">3000</b><input id="st-alt" type="range" min="300" max="9000" step="100" value="3000"></label>
@@ -116,7 +116,10 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   });
 
   const follow = new THREE.Vector3(), want = new THREE.Vector3(), vdir = new THREE.Vector3(), side = new THREE.Vector3();
-  const UP = new THREE.Vector3(0, 1, 0), UP_OFF = new THREE.Vector3(0, 0.6, 0);
+  const UP = new THREE.Vector3(0, 1, 0), UP_OFF = new THREE.Vector3(0, 0.6, 0), last = new THREE.Vector3();
+  // free look: once the user drags during a shot, the camera keeps its own angle and just rides along with the round
+  let free = false, tracked: unknown = null;
+  ctx.controls.addEventListener("start", () => { if (projectiles.lead) free = true; });
   return {
     get armed() { return armed; },
     setArmed,
@@ -125,8 +128,11 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
     /** Follow camera: trails the newest round until it lands. */
     update(dt: number) {
       const p = projectiles.lead;
-      if (!p || !$<HTMLInputElement>("st-fol").checked) return;
+      if (!p || !$<HTMLInputElement>("st-fol").checked) { free = false; tracked = null; return; }
       projectiles.worldPos(p, follow);
+      if (p !== tracked) { tracked = p; free = false; last.copy(follow); } // a new shot starts on the chase view
+      if (free) { ctx.camera.position.add(last.sub(follow).negate()); ctx.controls.target.copy(follow); last.copy(follow); return; }
+      last.copy(follow);
       vdir.set(p.s.vx, p.s.vy * view.ve, p.s.vz).normalize();
       side.crossVectors(vdir, UP).normalize();
       want.copy(follow).addScaledVector(vdir, -2.2).addScaledVector(side, 1.6).add(UP_OFF); // behind and to the side: shows the round in profile

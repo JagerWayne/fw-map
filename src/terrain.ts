@@ -53,6 +53,7 @@ export interface Removed { x: number; y: number; z: number; color: THREE.Color; 
 // Stylised "green islands" palette (pixel-art reference), sRGB hex
 const GREENS = [0x6cc644, 0x58b83a, 0x7fd04c, 0x4fae36, 0x8fd558].map((h) => new THREE.Color(h));
 const HIGH = new THREE.Color(0xa6cc5e), SAND = new THREE.Color(0xf2dc98), CLIFF = new THREE.Color(0xc9a46e), TOWN = new THREE.Color(0xa9bf6a); // village ground: dry green, so the houses read as clusters
+const STREET = new THREE.Color(0xb4ada0); // main roads: grey asphalt
 const TREE = [0x2f7f2b, 0x27702a, 0x3a8c30].map((h) => new THREE.Color(h));
 const HOUSE = [0xf7efd8, 0xeadbb5, 0xffffff, 0xd8b98a, 0xc8724a].map((h) => new THREE.Color(h));
 const CH = 64; // cells per chunk side; each chunk is its own frustum-culled InstancedMesh
@@ -63,6 +64,7 @@ export class Terrain {
   h = new Float32Array(COLS * ROWS);
   land = new Uint8Array(COLS * ROWS);
   urban = new Uint8Array(COLS * ROWS); // inside an OSM town area
+  street = new Uint8Array(COLS * ROWS); // a main road crosses the cell
   col = new Float32Array(COLS * ROWS * 3); // current colour per cell
   coast = new Uint8Array(COLS * ROWS); // land cell touching the sea
   cliff = new Uint8Array(COLS * ROWS); // steep land cell
@@ -81,7 +83,7 @@ export class Terrain {
   private m4 = new THREE.Matrix4();
   private tmp = new THREE.Color();
 
-  /** heights: Int16 metres; towns: 1 byte per cell, 1 = town; both on the 40 m grid. */
+  /** heights: Int16 metres; towns: 1 byte per cell, bit 0 = town, bit 1 = street; both on the 40 m grid. */
   constructor(heights: Int16Array, towns: Uint8Array) {
     this.generate(heights, towns);
     this.build();
@@ -101,10 +103,10 @@ export class Terrain {
         if (h > 0) { n++; sum += h; }
       }
       if (n * 2 >= tot && n > 0) { const k = j * COLS + i; this.h0[k] = this.h[k] = Math.round(sum / n); this.land[k] = 1; }
-      let t = 0; // a coarse cell is town when at least half its source cells are
-      for (let dj = 0; dj < f; dj++) for (let di = 0; di < f; di++) t += towns[Math.min(BASE_ROWS - 1, j * f + dj) * BASE_COLS + Math.min(BASE_COLS - 1, i * f + di)];
+      let t = 0, st = 0; // a coarse cell is town when at least half its source cells are; street when any is
+      for (let dj = 0; dj < f; dj++) for (let di = 0; di < f; di++) { const b = towns[Math.min(BASE_ROWS - 1, j * f + dj) * BASE_COLS + Math.min(BASE_COLS - 1, i * f + di)]; t += b & 1; st |= b >> 1 & 1; }
       const k = j * COLS + i;
-      if (this.land[k] && t * 2 >= f * f) this.urban[k] = 1;
+      if (this.land[k]) { this.urban[k] = t * 2 >= f * f ? 1 : 0; this.street[k] = st; }
     }
     // coast, cliffs, sea distance (BFS out from the land)
     const T = 18 * (CELL / BASE_CELL);
@@ -138,6 +140,7 @@ export class Terrain {
     const i = k % COLS, j = (k / COLS) | 0, c = this.tmp;
     if (this.coast[k]) c.copy(SAND);
     else if (this.cliff[k]) c.copy(CLIFF);
+    else if (this.street[k]) c.copy(STREET);
     else if (this.urban[k]) c.copy(TOWN);
     else { // patchwork fields, staggered rows, some striped like terraces
       const s = CELL === BASE_CELL ? 1 : 0.5, fj = Math.floor((j * s) / 9), fi = Math.floor((i * s + (fj % 2) * 6) / 13), hp = hash(fi, fj);
@@ -155,7 +158,7 @@ export class Terrain {
     const tree = new THREE.BoxGeometry(0.9, 1, 0.9).translate(0, 0.5, 0), house = new THREE.BoxGeometry(w, 1, w * 0.8).translate(0, 0.5, 0);
     const wood = Math.max(1, Math.round(200 / CELL));
     for (let k = 0; k < this.land.length; k++) {
-      if (!this.land[k] || this.coast[k]) continue;
+      if (!this.land[k] || this.coast[k] || this.street[k]) continue;
       const i = k % COLS, j = (k / COLS) | 0, r = hash(k, 11);
       if (this.urban[k]) {
         if (r < 0.6) { this.propCells[1].push(k); this.propH[k] = 7 + 10 * hash(k, 13); }

@@ -19,7 +19,7 @@ npm run build
 - Long-press (touch) or Shift+click places a custom site. In Strike mode a tap fires the selected weapon.
 
 ## Weapons, ships & flight
-- **Weapons panel** (bottom-left): guns & mortars (81/120 mm mortar, 105/155 mm, 127 mm naval), rockets & missiles (Hydra 70, Hellfire, Maverick) and bombs (Mk 81–84, GBU-39, Grand Slam, MOAB). Press *Aim & fire* and tap the map. Rounds fly a drag-affected ballistic path and detonate through the same blast model.
+- **Weapons panel** (bottom-left): guns & mortars (81/120 mm mortar, 105/155 mm, 127 mm naval), rockets & missiles (Hydra 70, Hellfire, Maverick) and bombs (Mk 81–84, GBU-39, Grand Slam, MOAB). In Strike mode tap anywhere on the map (land or sea) to fire; drag while a round is in flight to orbit the camera around it. Rounds fly a drag-affected ballistic path and detonate through the same blast model.
 - **Ships**: five vessels sail around the islands. Blast overpressure damages and sinks them; *Strike ship* fires at the nearest one with target lead.
 - **✈ Fly**: arcade flight sim with an impact pipper. **Assist** (G, on by default) levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground; turn it off with the ASSIST button (touch) or in the H panel. H shows all controls and rebinding (keyboard, mouse, gamepad).
 - **Phones**: on-screen stick + THR/FIRE/WPN/CAM buttons in flight, bottom-sheet panels, long-press for a custom site, Low quality by default.
@@ -34,4 +34,4 @@ Pixel-art style: the scene renders at reduced resolution, 1× to 4× chunky pixe
 ## Data
 - Factory sites: Government of Malta fireworks-factories register (data.gov.mt), via SafeZone Malta. Refresh with `npm run extract` (see `scripts/extract.mjs`).
 - Terrain: OpenStreetMap coastline (© OpenStreetMap contributors, ODbL) + AWS Terrarium elevation tiles (SRTM-derived). Rebuild with `npm run terrain`; output is committed as `src/data/malta-height.bin`.
-- Towns: OpenStreetMap residential/commercial/industrial/retail land-use areas (© OpenStreetMap contributors, ODbL). Rebuild with `npm run towns`, or `npm run towns -- export.json` with a file saved from overpass-turbo.eu; output is `src/data/malta-towns.bin`.
+- Towns and streets: OpenStreetMap residential/commercial/industrial/retail land-use areas and main roads (© OpenStreetMap contributors, ODbL). Rebuild with `npm run towns`, or `npm run towns -- export.json` with a file saved from overpass-turbo.eu; output is `src/data/malta-towns.bin`.
