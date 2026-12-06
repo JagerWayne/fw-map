@@ -8,6 +8,7 @@ import {
 } from "./sim/blastPhysics.ts";
 import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
+import { warhead } from "./sim/weapons.ts";
 import { Ships } from "./ships.ts";
 import { createShell, type Mode } from "./ui/shell.ts";
 import { HAZE, PixelPass, skyTexture } from "./gfx/pixel.ts";
@@ -92,6 +93,19 @@ function addMarker(s: Site) {
   markerRoot.add(g);
 }
 sites.forEach(addMarker);
+/** Target reticle: one orange ring + pole that moves to the picked place (beacon or any spot). */
+const reticle = new THREE.Group();
+{
+  const m = new THREE.MeshBasicMaterial({ color: 0xffa020 });
+  reticle.add(new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.3, 6, 24).rotateX(Math.PI / 2).translate(0, 0.3, 0), m),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 10, 6).translate(0, 5, 0), m));
+  reticle.visible = false;
+  markerRoot.add(reticle);
+}
+const placeReticle = () => {
+  reticle.visible = !!sel;
+  if (sel) reticle.position.set(sel.x * WU, terrain.heightAt(sel.x, sel.z) * WU * view.ve, sel.z * WU);
+};
 
 // ---- state ----------------------------------------------------------------
 let sel: Site | null = null;
@@ -99,6 +113,8 @@ let hudFocus: { site: Site; inp: BlastInput } | null = null; // weapon impact sh
 let ringSite: Site | null = null;
 let result: BlastResult | null = null;
 let detonated = false, removedCols = 0, counting = false, cdTimer = 0;
+/** Attack flow: target picked -> act chosen -> ready (floating Detonate / Fire button). */
+let act: "explode" | "weapon" | null = null, ready = false;
 const ringGroup = new THREE.Group();
 scene.add(ringGroup);
 const ringVisible = [true, true, true, true];
@@ -116,6 +132,8 @@ const input = (): BlastInput => ({
   explosive: el.expl.value as ExplosiveId,
   burstHeightM: el.burst.value === "air" ? Math.max(1, +el.h.value || 1) : 0,
 });
+/** What the HUD previews for the target: the charge (Explode) or the chosen weapon's warhead (Weapon). */
+const predict = (): BlastInput => (act === "weapon" ? { ...warhead(strike.weapon), burstHeightM: strike.fuzeAgl } : input());
 const windMs = (): [number, number] => {
   const s = +el.ws.value, d = (+el.wd.value * Math.PI) / 180;
   return [Math.sin(d) * s, -Math.cos(d) * s]; // +z is south
@@ -146,10 +164,11 @@ function buildRings() {
 const fmt = (n: number, d = 0) => n.toLocaleString(undefined, { maximumFractionDigits: d });
 function updateHud() {
   const body = $("hud-body");
-  const f = hudFocus ?? (sel ? { site: sel, inp: input() } : null);
+  const f = hudFocus ?? (sel ? { site: sel, inp: predict() } : null);
   if (!f) {
-    body.innerHTML = "<p>Pick a site (tap a red beacon) or fire a weapon to see blast metrics.</p>";
-    shell.peek(mode === "strike" ? `Strike: tap the map to fire · ${strike.weaponLabel}` : TOUCH ? "Tap a red beacon to pick a site" : "Click a red beacon to pick a site");
+    body.innerHTML = "<p>Pick a target on the map to see blast metrics.</p>";
+    shell.peek(TOUCH ? "Tap the map to pick a target" : "Click the map to pick a target");
+    ringGroup.clear();
     return;
   }
   const s = f.site, inp = f.inp;
@@ -157,7 +176,8 @@ function updateHud() {
   result = computeBlast(inp);
   const r = result, c = r.crater;
   const outer = r.rings.reduce((x, y) => (y.psi < x.psi ? y : x));
-  shell.peek(`${detonated ? "💥 " : ""}${s.name} · ${fmt(inp.neqKg)} kg · ${outer.psi} psi to ${fmt(outer.radiusM)} m`);
+  const what = hudFocus ? fmt(inp.neqKg) + " kg" : act === "weapon" ? strike.weaponLabel : act === "explode" ? fmt(inp.neqKg) + " kg" : "pick Explode or Weapon";
+  shell.peek(`${detonated ? "💥 " : "🎯 "}${s.name} · ${what}${act || hudFocus ? ` · ${outer.psi} psi to ${fmt(outer.radiusM)} m` : ""}`);
   const rows = r.rings.map((x, k) =>
     `<tr><td><label><input type="checkbox" data-ring="${k}" ${ringVisible[k] ? "checked" : ""}><span class="sw" style="background:#${x.color.toString(16).padStart(6, "0")}"></span>${x.psi} psi</label></td>
      <td>${fmt(x.radiusM)}</td><td>${fmt(x.arrivalS, 1)}</td><td>${fmt(x.windKmh)}</td><td>${fmt(x.splDb)}</td><td>${fmt(x.thermalKJm2, 1)}</td></tr>`).join("");
@@ -201,6 +221,10 @@ const sync = () => {
 };
 const slToKg = (v: number) => 50 * Math.pow(1000, v / 1000);
 el.neqR.oninput = () => { el.neqN.value = String(Math.round(slToKg(+el.neqR.value))); sync(); };
+// gas cylinder presets: LPG + the cylinder's fill; any other amount is a custom size
+for (const b of document.querySelectorAll<HTMLElement>("#presets [data-kg]")) b.onclick = () => {
+  el.expl.value = "lpg"; el.neqN.value = b.dataset.kg!; el.neqN.dispatchEvent(new Event("input"));
+};
 el.neqN.oninput = () => {
   el.neqR.value = String(Math.max(0, Math.min(1000, (1000 * Math.log(Math.max(1, +el.neqN.value) / 50)) / Math.log(1000))));
   sync();
@@ -209,29 +233,36 @@ for (const k of ["expl", "burst", "h", "ws", "wd", "dl", "vs", "sk"] as const) e
 el.sk.value = localStorage.getItem("fw-map.shake") ?? "40";
 
 const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
+/** Show the attack panel step that matches the flow state. */
+function showStep() {
+  $("wz-pick").hidden = !!sel; $("wz-target").hidden = !sel;
+  $("wz-choose").hidden = !!act; $("wz-explode").hidden = act !== "explode"; $("wz-weapon").hidden = act !== "weapon";
+  $("wz-nav").hidden = !act;
+  $("wz-next").textContent = act === "weapon" ? "Ready to fire ›" : "Ready to detonate ›";
+}
 function select(s: Site) {
   if (counting) return;
   sel = s; hudFocus = null;
-  shell.open("target");
   if (mode !== "map") setMode("map");
-  updateAction();
   $("m-name").textContent = s.name;
   $("m-meta").textContent = `${s.locality} · ${s.lat.toFixed(5)}°N, ${s.lon.toFixed(5)}°E`;
-  sync();
-  const gy = terrain.heightAt(s.x, s.z) * WU * view.ve;
-  goal.target.set(s.x * WU, gy, s.z * WU);
-  goal.pos.set(s.x * WU, gy + 38, s.z * WU + 52);
-  goal.on = true;
+  placeReticle(); showStep();
+  if (!ready) shell.open("attack"); // once armed, a new tap just moves the target (tap, fire, tap, fire)
+  updateAction(); sync();
 }
-$("m-close").onclick = () => {
+function clearTarget() {
   if (counting) return;
-  sel = null; hudFocus = null; ringGroup.clear();
-  $("m-name").textContent = "No site selected"; $("m-meta").textContent = "Tap a red beacon. Long-press (or Shift+click) the map for a custom site.";
-  updateHud(); updateAction();
-};
-/** The floating action button: Detonate when a site is picked in Map mode, Abort during the countdown. */
+  sel = null; hudFocus = null; act = null; ready = false;
+  placeReticle(); showStep(); updateHud(); updateAction();
+}
+$("m-close").onclick = clearTarget;
+for (const b of document.querySelectorAll<HTMLElement>("#wz-choose [data-act]")) b.onclick = () => { act = b.dataset.act as "explode" | "weapon"; sound.tick(); showStep(); updateHud(); };
+$("wz-back").onclick = () => { act = null; ready = false; showStep(); updateHud(); updateAction(); };
+$("wz-next").onclick = () => { ready = true; sound.tick(); shell.collapse(); updateAction(); updateHud(); };
+/** The floating action button: Detonate / Fire once the flow is ready, Abort during the countdown. */
 function updateAction() {
-  $("go").hidden = counting || !sel || mode !== "map";
+  $("go").hidden = counting || !sel || !ready || mode !== "map";
+  $("go").textContent = act === "weapon" ? "🚀 Fire" : "💥 Detonate";
   $("abort").hidden = !counting;
 }
 
@@ -243,8 +274,9 @@ function setCounting(on: boolean) {
 }
 $("go").onclick = () => {
   if (!sel || counting) return;
-  let n = +el.dl.value;
   sound.tick(); // unlocks audio inside a user gesture
+  if (act === "weapon") return strike.fire(sel.x, sel.z);
+  let n = +el.dl.value;
   if (n === 0) return explode();
   setCounting(true);
   shell.collapse(); // phones: clear the view for the countdown (Abort is the floating button)
@@ -310,13 +342,13 @@ $("reset").onclick = () => {
 // ---- picking --------------------------------------------------------------
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
-let down = { x: 0, y: 0, t: 0 };
+let down = { x: 0, y: 0 };
 function setRay(e: PointerEvent | MouseEvent) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
 }
 const hitSite = () => ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined;
-renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
 let lastTap = { t: 0, x: 0, y: 0 };
 /** Fly the orbit camera toward the terrain under (x, y), halving the distance. */
 function zoomTo(e: PointerEvent | MouseEvent) {
@@ -330,24 +362,21 @@ function zoomTo(e: PointerEvent | MouseEvent) {
   if (off.length() < controls.minDistance) off.setLength(controls.minDistance);
   goal.pos.copy(goal.target).add(off); goal.on = true;
 }
-renderer.domElement.addEventListener("dblclick", (e) => { if (!TOUCH && !flight.active && !strike.armed) zoomTo(e); });
+renderer.domElement.addEventListener("dblclick", (e) => { if (!TOUCH && !flight.active) zoomTo(e); });
 renderer.domElement.addEventListener("pointerup", (e) => {
-  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > (TOUCH ? 12 : 5) || e.button !== 0 || strike.armed || flight.active) return;
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > (TOUCH ? 12 : 5) || e.button !== 0 || flight.active) return;
   const now = performance.now();
   if (TOUCH && now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { lastTap.t = 0; return zoomTo(e); }
   lastTap = { t: now, x: e.clientX, y: e.clientY };
   setRay(e);
   const s = hitSite();
   if (s) return select(s);
-  if (!e.shiftKey && performance.now() - down.t < 550) return; // Shift+click or long-press places a custom site
   const o = ray.ray.origin, d = ray.ray.direction;
   const dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
   const p = raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
-  if (!p || !terrain.isLand(p[0], p[2])) return;
-  const lon = LON0 + p[0] / 90_100, lat = LAT1 - p[2] / 110_950;
-  const s2: Site = { id: `custom-${Date.now()}`, name: "Custom site", locality: nearestLocality(p[0], p[2]).name, lat, lon, x: p[0], z: p[2], custom: true };
-  addMarker(s2);
-  select(s2);
+  if (!p) return;
+  const lon = LON0 + p[0] / 90_100, lat = LAT1 - p[2] / 110_950, land = terrain.isLand(p[0], p[2]);
+  select({ id: `custom-${Date.now()}`, name: land ? "Target" : "Sea target", locality: nearestLocality(p[0], p[2]).name, lat, lon, x: p[0], z: p[2], custom: true });
 });
 const tip = $("tip");
 renderer.domElement.addEventListener("pointermove", (e) => {
@@ -369,18 +398,20 @@ const ctx: Ctx = {
   setVE(ve) {
     terrain.setVE(ve);
     sea.position.y = 0.5 * WU * view.ve;
-    markerRoot.children.forEach((m) => m.position.y = terrain.heightAt(m.userData.site.x, m.userData.site.z) * WU * view.ve);
+    markerRoot.children.forEach((m) => { if (m.userData.site) m.position.y = terrain.heightAt(m.userData.site.x, m.userData.site.z) * WU * view.ve; });
+    placeReticle();
     updateHud();
   },
 };
 const projectiles = new Projectiles(terrain, camera, (w, hit) => {
   const [lon, lat] = [LON0 + hit.x / 90_100, LAT1 - hit.z / 110_950];
-  detonateAt(hit.x, hit.z, { neqKg: w.explosiveKg, explosive: w.explosive, burstHeightM: hit.aglM },
+  detonateAt(hit.x, hit.z, { ...warhead(w), burstHeightM: hit.aglM },
     { id: "impact", name: w.label + " impact", locality: nearestLocality(hit.x, hit.z).name, lat, lon, x: hit.x, z: hit.z });
 });
 scene.add(projectiles.group);
 projectiles.onLaunch = (w) => sound.launch(w.kind);
 const strike = createStrike(ctx, projectiles);
+strike.onChange = updateHud;
 const flight = createFlight(ctx, projectiles);
 
 // ---- loop -----------------------------------------------------------------
@@ -435,22 +466,19 @@ function loop() {
   requestAnimationFrame(loop);
 }
 $("help").textContent = TOUCH
-  ? "Map: drag to orbit · pinch to zoom · two fingers to pan · double-tap to zoom in · tap a beacon · long-press for a custom site. Flight: left stick steers, drag the screen to look around, pinch to zoom, double-tap to recentre."
-  : "Map: drag to orbit · right-drag to pan · wheel to zoom · double-click to zoom in · click a beacon · Shift+click for a custom site. Flight: H for keys, drag to look around.";
+  ? "Map: drag to orbit · pinch to zoom · two fingers to pan · double-tap to zoom in · tap anywhere to pick a target. Flight: left stick steers, drag the screen to look around, pinch to zoom, double-tap to recentre."
+  : "Map: drag to orbit · right-drag to pan · wheel to zoom · double-click to zoom in · click anywhere to pick a target. Flight: H for keys, drag to look around.";
 
 // ---- modes --------------------------------------------------------------------
 function setMode(m: Mode) {
   if (m === mode && m !== "map") return;
-  if (m === "fly") { strike.setArmed(false); mode = m; shell.setMode(m); updateAction(); flight.enter(); return; }
+  if (m === "fly") { mode = m; shell.setMode(m); updateAction(); flight.enter(); return; }
   if (flight.active) flight.exit();
   mode = m; shell.setMode(m);
-  strike.setArmed(m === "strike");
-  if (m === "strike") shell.open("weapon");
   updateAction(); updateHud();
 }
 shell.onMode = (m) => { sound.unlock(); sound.tick(); setMode(m); };
 flight.onExit = () => { mode = "map"; shell.setMode("map"); updateAction(); };
-strike.onArmed = (a) => { if (!a && mode === "strike") setMode("map"); };
 const aBtn = $("assist-btn"), showAssist = () => (aBtn.textContent = `Flight assist: ${flight.assist ? "ON" : "OFF"}`);
 showAssist();
 aBtn.onclick = () => { flight.toggleAssist(); showAssist(); };
@@ -460,8 +488,9 @@ pxIn.value = String(pixel.px); $("px-v").textContent = pxIn.value;
 pxIn.oninput = () => { pixel.setPx(+pxIn.value); $("px-v").textContent = pxIn.value; resize(); };
 if (!localStorage.getItem("fw-map.seen")) {
   localStorage.setItem("fw-map.seen", "1");
-  setTimeout(() => ctx.toast(TOUCH ? "Tap a red beacon to set a charge · Strike to fire weapons · Fly to pilot" : "Click a red beacon to set a charge · Strike to fire weapons · Fly to pilot"), 800);
+  setTimeout(() => ctx.toast(TOUCH ? "Tap anywhere to pick a target · Fly to pilot" : "Click anywhere to pick a target · Fly to pilot"), 800);
 }
 sync();
+showStep();
 updateHud();
 loop();

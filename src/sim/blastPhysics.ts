@@ -5,7 +5,7 @@ export const P0 = 101325; // ambient pressure, Pa
 export const C0 = 340; // speed of sound, m/s
 export const PSI = 6894.757; // Pa per psi
 
-export type ExplosiveId = "blackpowder" | "flash" | "perchlorate" | "tnt" | "compb" | "tritonal" | "torpex" | "h6";
+export type ExplosiveId = "blackpowder" | "flash" | "perchlorate" | "tnt" | "compb" | "tritonal" | "torpex" | "h6" | "anfo" | "lpg";
 // RE = TNT-equivalence factors, rough mid-range literature values.
 export const EXPLOSIVES: Record<ExplosiveId, { label: string; re: number }> = {
   blackpowder: { label: "Black powder", re: 0.4 },
@@ -16,6 +16,8 @@ export const EXPLOSIVES: Record<ExplosiveId, { label: string; re: number }> = {
   tritonal: { label: "Tritonal", re: 1.18 },
   torpex: { label: "Torpex", re: 1.3 },
   h6: { label: "H-6", re: 1.35 },
+  anfo: { label: "ANFO / slurry", re: 0.74 },
+  lpg: { label: "LPG gas cylinder (propane/butane)", re: 0.4 }, // vapour-cloud burst: ~10x TNT energy per kg, a few % of it as blast (approx)
 };
 
 export interface BlastInput {

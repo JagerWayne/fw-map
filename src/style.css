@@ -149,3 +149,19 @@ select, input[type=number] { border-radius: 0; border: 2px solid var(--ink); bac
 @media (min-width: 900px), (orientation: landscape) and (max-height: 560px) {
   #panel { border: 3px solid var(--ink); border-left: 0; }
 }
+
+/* ---- attack flow (tab-attack) ------------------------------------------------ */
+#tab-attack h3 { margin: 10px 0 6px; font-size: 14px; color: var(--orange); }
+#tab-attack details { margin: 8px 0; }
+#tab-attack summary { cursor: pointer; padding: 8px 0; font-family: var(--px-font); text-transform: uppercase; font-weight: 700; opacity: .85; }
+.tgt { display: flex; align-items: center; gap: 8px; }
+.tgt > div { flex: 1; min-width: 0; }
+.tgt h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#m-close { flex: none; width: 44px; min-height: 44px; padding: 0; }
+.big2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big2 button { min-height: 96px; font-size: 18px; line-height: 1.5; }
+#wz-nav { position: sticky; bottom: -16px; background: #13233ef2; padding: 8px 0; margin-bottom: -8px; }
+#wz-nav button { min-height: 48px; }
+#presets button { min-height: 44px; }
+#strike small { opacity: .7; display: block; margin: 2px 0; }
+#st-ship { width: 100%; margin-top: 6px; }

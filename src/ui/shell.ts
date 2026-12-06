@@ -1,4 +1,4 @@
-export type Mode = "map" | "strike" | "fly";
+export type Mode = "map" | "fly";
 type Snap = "peek" | "half" | "full";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -78,6 +78,6 @@ export function createShell() {
     set onMode(f: (m: Mode) => void) { onMode = f; },
   };
   setSnap(DESKTOP() ? "half" : "peek");
-  showTab("target");
+  showTab("attack");
   return api;
 }

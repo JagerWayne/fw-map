@@ -15,6 +15,8 @@ export interface Weapon {
   muzzleMs?: number; // shells: muzzle velocity
   thrustN?: number; // rockets: motor thrust, applied along the velocity vector
   burnS?: number;
+  /** Nuclear weapons: yield in kilotons of TNT; the blast uses this instead of explosiveKg. */
+  yieldKt?: number;
   note: string;
 }
 
@@ -34,7 +36,21 @@ export const WEAPONS: Weapon[] = [
   { id: "mk84", label: "Mk 84 (2,000 lb)", kind: "bomb", explosiveKg: 428, explosive: "tritonal", massKg: 925, diameterM: 0.46, cd: 0.35, note: "~428 kg tritonal" },
   { id: "grandslam", label: "Grand Slam (WWII, 22,000 lb)", kind: "bomb", explosiveKg: 5450, explosive: "torpex", massKg: 9979, diameterM: 1.17, cd: 0.3, note: "~5.4 t Torpex" },
   { id: "moab", label: "GBU-43 MOAB-class", kind: "bomb", explosiveKg: 8482, explosive: "h6", massKg: 9800, diameterM: 1.03, cd: 0.4, note: "~8.5 t H-6" },
+  { id: "fab500", label: "FAB-500 (500 kg)", kind: "bomb", explosiveKg: 213, explosive: "tnt", massKg: 500, diameterM: 0.4, cd: 0.35, note: "Soviet general-purpose bomb, ~213 kg TNT (approx)" },
+  { id: "blu82", label: "BLU-82 Daisy Cutter", kind: "bomb", explosiveKg: 5715, explosive: "anfo", massKg: 6800, diameterM: 1.37, cd: 0.45, note: "~5.7 t GSX slurry (approx)" },
+  { id: "brimstone", label: "Brimstone-class missile", kind: "rocket", explosiveKg: 6, explosive: "compb", massKg: 50, diameterM: 0.18, cd: 0.35, thrustN: 9000, burnS: 2.5, note: "~6 kg tandem warhead (approx), unguided here" },
+  { id: "harpoon", label: "Harpoon-class anti-ship missile", kind: "rocket", explosiveKg: 100, explosive: "compb", massKg: 690, diameterM: 0.34, cd: 0.3, thrustN: 25000, burnS: 6, note: "~220 kg warhead, ~100 kg explosive (approx)" },
+  { id: "tomahawk", label: "Tomahawk-class cruise missile", kind: "rocket", explosiveKg: 200, explosive: "compb", massKg: 1300, diameterM: 0.52, cd: 0.3, thrustN: 30000, burnS: 8, note: "~450 kg warhead (approx); flies a simple boosted arc here" },
+  { id: "stormshadow", label: "Storm Shadow-class cruise missile", kind: "rocket", explosiveKg: 200, explosive: "compb", massKg: 1300, diameterM: 0.48, cd: 0.3, thrustN: 30000, burnS: 8, note: "~450 kg BROACH warhead (approx)" },
+  { id: "iskander", label: "Iskander-class ballistic missile", kind: "rocket", explosiveKg: 300, explosive: "compb", massKg: 3800, diameterM: 0.92, cd: 0.25, thrustN: 150000, burnS: 8, note: "~480 kg warhead (approx), short-range ballistic" },
+  { id: "scud", label: "Scud-class ballistic missile", kind: "rocket", explosiveKg: 800, explosive: "tnt", massKg: 5900, diameterM: 0.88, cd: 0.25, thrustN: 130000, burnS: 10, note: "~985 kg warhead (approx)" },
+  { id: "littleboy", label: "Little Boy (15 kt nuclear)", kind: "bomb", explosiveKg: 64, explosive: "tnt", yieldKt: 15, massKg: 4400, diameterM: 0.71, cd: 0.35, note: "Hiroshima, 1945: ~15 kt. Blast and crater only; no fallout or radiation model" },
+  { id: "fatman", label: "Fat Man (21 kt nuclear)", kind: "bomb", explosiveKg: 2300, explosive: "compb", yieldKt: 21, massKg: 4670, diameterM: 1.52, cd: 0.5, note: "Nagasaki, 1945: ~21 kt. Blast and crater only; no fallout or radiation model" },
+  { id: "b61", label: "B61-class nuclear bomb (50 kt)", kind: "bomb", explosiveKg: 30, explosive: "compb", yieldKt: 50, massKg: 320, diameterM: 0.33, cd: 0.3, note: "Variable-yield tactical bomb, set to 50 kt here. Blast and crater only" },
+  { id: "b83", label: "B83-class nuclear bomb (1.2 Mt)", kind: "bomb", explosiveKg: 60, explosive: "compb", yieldKt: 1200, massKg: 1100, diameterM: 0.46, cd: 0.3, note: "Strategic bomb, ~1.2 Mt. Covers most of Malta; blast and crater only" },
 ];
+/** TNT-equivalent blast input for a weapon's warhead (nuclear yield when it has one). */
+export const warhead = (w: Weapon): { neqKg: number; explosive: ExplosiveId } => w.yieldKt ? { neqKg: w.yieldKt * 1e6, explosive: "tnt" } : { neqKg: w.explosiveKg, explosive: w.explosive };
 export const weaponById = (id: string) => WEAPONS.find((w) => w.id === id)!;
 
 const G = 9.81;

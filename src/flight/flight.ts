@@ -8,7 +8,7 @@ import { Aircraft, STALL_MS, WINGTIP } from "./aircraft.ts";
 import { FlightHud } from "./hud.ts";
 import { buildMinimap } from "./cockpit.ts";
 
-const LOADOUT: [string, number][] = [["mk82", 12], ["mk81", 12], ["sdb", 8], ["mk83", 4], ["mk84", 2], ["hydra70", 38], ["hellfire", 4], ["maverick", 2], ["grandslam", 1], ["moab", 1]];
+const LOADOUT: [string, number][] = [["mk82", 12], ["mk81", 12], ["sdb", 8], ["mk83", 4], ["mk84", 2], ["hydra70", 38], ["hellfire", 4], ["maverick", 2], ["grandslam", 1], ["moab", 1], ["b61", 1]];
 const MODEL_SCALE = 3; // aircraft model is drawn 3x so it reads from the chase camera
 const CAMS = ["CHASE", "COCKPIT", "OVERHEAD", "WEAPON"];
 const NORTH = new THREE.Vector3(0, 0, -1);

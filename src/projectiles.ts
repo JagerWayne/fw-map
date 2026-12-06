@@ -8,27 +8,44 @@ const MAX_TRAIL = 500;
 const MODEL_SCALE = 3; // drawn 3x true size so rounds read at map scale (like the ships)
 
 // Low-poly munitions, unit diameter, nose toward +Z (Object3D.lookAt aims +Z). LEN = length / diameter.
-type Shape = "bomb" | "rocket" | "shell" | "mortar";
-const LEN: Record<Shape, number> = { bomb: 7, rocket: 14, shell: 4.5, mortar: 5 };
+type Shape = "bomb" | "rocket" | "shell" | "mortar" | "fatbomb" | "littleboy" | "fatman" | "slimnuke" | "cruise" | "ballistic";
+const LEN: Record<Shape, number> = { bomb: 7, rocket: 14, shell: 4.5, mortar: 5, fatbomb: 4, littleboy: 4.3, fatman: 2.2, slimnuke: 11, cruise: 12, ballistic: 12 };
 const along = (g: THREE.BufferGeometry, z: number) => g.rotateX(Math.PI / 2).translate(0, 0, z);
 const fins = (span: number, chord: number, z: number) => [new THREE.BoxGeometry(span, 0.04, chord).translate(0, 0, z), new THREE.BoxGeometry(0.04, span, chord).translate(0, 0, z)];
 const strip = (g: THREE.BufferGeometry) => { g.deleteAttribute("uv"); return g.index ? g.toNonIndexed() : g; };
+/** Square box tail (WWII bombs): four plates around the axis. */
+const boxTail = (w: number, len: number, z: number) => [
+  new THREE.BoxGeometry(w, 0.05, len).translate(0, w / 2, z), new THREE.BoxGeometry(w, 0.05, len).translate(0, -w / 2, z),
+  new THREE.BoxGeometry(0.05, w, len).translate(w / 2, 0, z), new THREE.BoxGeometry(0.05, w, len).translate(-w / 2, 0, z),
+  ...fins(w, len, z)];
 function shape(s: Shape) {
   const parts: THREE.BufferGeometry[] = [];
   if (s === "bomb") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 4, 10), 0.5), along(new THREE.ConeGeometry(0.5, 1.8, 10), 3.4), along(new THREE.CylinderGeometry(0.5, 0.22, 1.2, 10), -2.1), ...fins(1.5, 0.9, -3));
   else if (s === "rocket") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 11, 8), -0.5), along(new THREE.ConeGeometry(0.5, 2.5, 8), 6.25), ...fins(1.8, 1.3, -5.3));
   else if (s === "shell") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 2.5, 10), -1), along(new THREE.ConeGeometry(0.5, 2, 10), 1.25));
-  else parts.push(along(new THREE.SphereGeometry(0.5, 10, 8).scale(1, 1.8, 1), 0.6), along(new THREE.CylinderGeometry(0.2, 0.2, 1.8, 6), -1.4), ...fins(1, 0.7, -2.2));
+  else if (s === "mortar") parts.push(along(new THREE.SphereGeometry(0.5, 10, 8).scale(1, 1.8, 1), 0.6), along(new THREE.CylinderGeometry(0.2, 0.2, 1.8, 6), -1.4), ...fins(1, 0.7, -2.2));
+  else if (s === "fatbomb") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 2.4, 12), 0.2), new THREE.SphereGeometry(0.5, 12, 8).scale(1, 1, 0.8).translate(0, 0, 1.4), along(new THREE.CylinderGeometry(0.5, 0.3, 0.8, 12), -1.4), ...fins(1.9, 0.5, -1.7), ...fins(1.9, 0.08, -1.45)); // lattice-style fins
+  else if (s === "littleboy") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 2.6, 12), 0.3), new THREE.SphereGeometry(0.5, 12, 8).scale(1, 1, 0.6).translate(0, 0, 1.6), along(new THREE.CylinderGeometry(0.5, 0.35, 0.6, 12), -1.3), ...boxTail(1, 0.7, -1.85));
+  else if (s === "fatman") parts.push(new THREE.SphereGeometry(0.5, 14, 10).scale(1, 1, 0.75).translate(0, 0, 0.35), along(new THREE.ConeGeometry(0.3, 0.6, 10).rotateX(Math.PI), -0.6), ...boxTail(0.62, 0.45, -0.85));
+  else if (s === "slimnuke") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 7, 10), 0), along(new THREE.ConeGeometry(0.5, 2, 10), 4.5), along(new THREE.CylinderGeometry(0.5, 0.3, 1.5, 10), -4.25), ...fins(1.6, 1, -4.6));
+  else if (s === "cruise") parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 10, 10), 0), new THREE.SphereGeometry(0.5, 10, 8).scale(1, 1, 1.6).translate(0, 0, 5), new THREE.BoxGeometry(5.5, 0.08, 0.9).translate(0, 0.2, 0.6), new THREE.BoxGeometry(0.5, 0.35, 1.6).translate(0, -0.5, -3.5), ...fins(1.6, 0.8, -4.7));
+  else parts.push(along(new THREE.CylinderGeometry(0.5, 0.5, 9, 12), -1.5), along(new THREE.ConeGeometry(0.5, 3, 12), 4.5), ...fins(2, 1.4, -5.3)); // ballistic missile
   return mergeGeometries(parts.map(strip))!;
 }
 const SHAPES = Object.fromEntries((Object.keys(LEN) as Shape[]).map((s) => [s, shape(s)])) as Record<Shape, THREE.BufferGeometry>;
 const MATS: Record<Shape, THREE.Material> = {
   bomb: toon(0x5d6448), rocket: toon(0xd8dcd8),
   shell: toon(0x8a7d48), mortar: toon(0x4f5a3c),
+  fatbomb: toon(0x6b6f4e), littleboy: toon(0x4a5a3a), fatman: toon(0xd8c048), slimnuke: toon(0xc8ccd0),
+  cruise: toon(0xb8bec4), ballistic: toon(0x5d6b45),
+};
+const MODEL: Record<string, Shape> = {
+  moab: "fatbomb", blu82: "fatbomb", littleboy: "littleboy", fatman: "fatman", b61: "slimnuke", b83: "slimnuke",
+  tomahawk: "cruise", stormshadow: "cruise", harpoon: "cruise", iskander: "ballistic", scud: "ballistic",
 };
 const FLAME = new THREE.ConeGeometry(0.45, 3, 8).rotateX(-Math.PI / 2).translate(0, 0, -7.5);
 const FLAME_MAT = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-const shapeOf = (w: Weapon): Shape => (w.kind === "shell" ? (w.id.startsWith("mortar") ? "mortar" : "shell") : w.kind);
+const shapeOf = (w: Weapon): Shape => MODEL[w.id] ?? (w.kind === "shell" ? (w.id.startsWith("mortar") ? "mortar" : "shell") : w.kind);
 export interface Hit extends Impact { aglM: number } // aglM > 0 only for proximity-fuzed airbursts
 
 interface P { w: Weapon; s: Shot; t: number; delay: number; fuzeAgl: number; mesh: THREE.Group; flame?: THREE.Mesh; len: number; trail: THREE.Line; pts: Float32Array; n: number }
