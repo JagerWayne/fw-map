@@ -12,6 +12,7 @@ export class Projectiles {
   group = new THREE.Group();
   list: P[] = [];
   timeScale = 1;
+  onLaunch?: (w: Weapon) => void;
   private fading: { line: THREE.Line; life: number }[] = [];
   private head = new THREE.SphereGeometry(0.12, 8, 6);
 
@@ -35,6 +36,7 @@ export class Projectiles {
     const sim = dt * this.timeScale;
     for (const p of [...this.list]) {
       if (p.delay > 0) { p.delay -= sim; continue; }
+      if (!p.mesh.visible) this.onLaunch?.(p.w);
       p.mesh.visible = true;
       let rem = sim, hit: Hit | null = null;
       while (rem > 1e-6 && !hit) {

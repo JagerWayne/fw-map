@@ -7,6 +7,7 @@ import {
 } from "./sim/blastPhysics.ts";
 import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
+import { Ships } from "./ships.ts";
 import { createStrike } from "./strike.ts";
 import type { Ctx, Site } from "./ctx.ts";
 import { Debris, MAX_DEBRIS } from "./debris.ts";
@@ -14,6 +15,7 @@ import { createFlight } from "./flight/flight.ts";
 import { CELL, COLS, LAT0, LAT1, LOCALITIES, LON0, LON1, LOW_QUALITY, nearestLocality, ROWS, Terrain, toXZ, view, WU } from "./terrain.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const TOUCH = matchMedia("(pointer: coarse)").matches;
 
 // ---- data -----------------------------------------------------------------
 const sites: Site[] = (raw as { id: string; name: string; locality?: string; lat: number; lon: number }[])
@@ -30,7 +32,7 @@ if (!sites.length) {
 
 // ---- scene ----------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2)); // phones: cap fill rate
 $("app").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0b1824);
@@ -60,6 +62,9 @@ const blast = new BlastPool();
 scene.add(blast.group);
 const shake = new Shake();
 const sound = new Sound();
+const ships = new Ships();
+scene.add(ships.group);
+ships.onSunk = (label) => ctx.toast(`${label} sunk (${ships.sunk}/${ships.total})`);
 
 // ---- markers --------------------------------------------------------------
 const markerRoot = new THREE.Group();
@@ -167,7 +172,8 @@ $("hud-body").addEventListener("change", (e) => {
   ringVisible[k] = t.checked;
   ringGroup.children.forEach((m) => { if (m.userData.k === k) m.visible = t.checked; });
 });
-$("hud-t").onclick = () => $("hud").classList.toggle("collapsed");
+const hudLabel = () => ($("hud-t").textContent = $("hud").classList.contains("collapsed") ? "+" : "–");
+$("hud-t").onclick = () => { $("hud").classList.toggle("collapsed"); hudLabel(); };
 
 // ---- modal ----------------------------------------------------------------
 const sync = () => {
@@ -259,12 +265,13 @@ function detonateAt(cx: number, cz: number, inp: BlastInput, focus: Site | null)
   f.style.transition = "none"; f.style.opacity = String(Math.min(0.9, 0.15 + trauma));
   requestAnimationFrame(() => { f.style.transition = "opacity 1.2s"; f.style.opacity = "0"; });
   sound.boom(Math.min(1, Math.log10(res.tntKg + 1) / 5), Math.min(6, dCam / 340));
+  ships.blast(cx, cz, inp);
   updateHud();
 }
 
 $("reset").onclick = () => {
   clearInterval(cdTimer); setCounting(false);
-  terrain.reset(); debris.clear(); blast.clear(); shake.clear(); projectiles.clear();
+  terrain.reset(); debris.clear(); blast.clear(); shake.clear(); projectiles.clear(); ships.reset();
   detonated = false; removedCols = 0;
   updateHud();
 };
@@ -272,19 +279,19 @@ $("reset").onclick = () => {
 // ---- picking --------------------------------------------------------------
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
-let down = { x: 0, y: 0 };
+let down = { x: 0, y: 0, t: 0 };
 function setRay(e: PointerEvent | MouseEvent) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
 }
 const hitSite = () => ray.intersectObjects(pickables, false)[0]?.object.userData.site as Site | undefined;
-renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
 renderer.domElement.addEventListener("pointerup", (e) => {
-  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0 || strike.armed || flight.active) return;
+  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > (TOUCH ? 12 : 5) || e.button !== 0 || strike.armed || flight.active) return;
   setRay(e);
   const s = hitSite();
   if (s) return select(s);
-  if (!e.shiftKey) return;
+  if (!e.shiftKey && performance.now() - down.t < 550) return; // Shift+click or long-press places a custom site
   const o = ray.ray.origin, d = ray.ray.direction;
   const dm = new THREE.Vector3(d.x / WU, d.y / (WU * view.ve), d.z / WU).normalize();
   const p = raycastHeightfield([o.x / WU, o.y / (WU * view.ve), o.z / WU], [dm.x, dm.y, dm.z], (x, z) => terrain.heightAt(x, z), 120000, 30);
@@ -309,7 +316,7 @@ toastEl.id = "toast"; toastEl.hidden = true; document.body.appendChild(toastEl);
 let toastT = 0;
 const ctx: Ctx = {
   scene, camera, renderer, controls, terrain, sound, shake,
-  windMs, visual: () => +el.vs.value, detonateAt, selected: () => sel,
+  windMs, visual: () => +el.vs.value, detonateAt, selected: () => sel, nearestShip: (x, z) => ships.nearest(x, z),
   toast(m) { toastEl.textContent = m; toastEl.hidden = false; clearTimeout(toastT); toastT = window.setTimeout(() => (toastEl.hidden = true), 3500); },
   setVE(ve) {
     terrain.setVE(ve);
@@ -324,6 +331,7 @@ const projectiles = new Projectiles(terrain, camera, (w, hit) => {
     { id: "impact", name: w.label + " impact", locality: nearestLocality(hit.x, hit.z).name, lat, lon, x: hit.x, z: hit.z });
 });
 scene.add(projectiles.group);
+projectiles.onLaunch = (w) => sound.launch(w.kind);
 const strike = createStrike(ctx, projectiles);
 const flight = createFlight(ctx, projectiles);
 
@@ -339,6 +347,11 @@ const qBtn = $("quality");
 qBtn.textContent = "Quality: " + (LOW_QUALITY ? "Low (80 m)" : "High (40 m)");
 qBtn.onclick = () => { localStorage.setItem("fw-map.lowq", LOW_QUALITY ? "0" : "1"); location.reload(); };
 resize();
+const mBtn = $("mute");
+const showMute = () => (mBtn.textContent = sound.muted ? "🔇 Sound off" : "🔊 Sound on");
+showMute();
+mBtn.onclick = () => { sound.unlock(); sound.setMuted(!sound.muted); showMute(); };
+addEventListener("pointerdown", () => sound.unlock(), { once: true });
 
 const clock = new THREE.Clock();
 let frames = 0, acc = 0;
@@ -351,7 +364,11 @@ function loop() {
   }
   if (!flight.active) controls.update();
   const sdt = flight.active && flight.paused ? 0 : dt; // pausing flight freezes the whole sim
-  debris.update(sdt); blast.update(sdt); shake.update(dt); projectiles.update(sdt);
+  const bomb = projectiles.list.find((p) => p.w.kind === "bomb" && p.delay <= 0 && p.s.vy < -20);
+  if (bomb && !sdt) sound.whistle(0, 0);
+  else if (bomb) { const d = camera.position.distanceTo(projectiles.worldPos(bomb)); sound.whistle(Math.max(0, 1 - d / 400), 600 + 2 * Math.hypot(bomb.s.vx, bomb.s.vy, bomb.s.vz)); }
+  else sound.whistle(0, 0);
+  ships.update(sdt); debris.update(sdt); blast.update(sdt); shake.update(dt); projectiles.update(sdt);
   if (flight.active) flight.update(dt); else strike.update(dt);
   // marker size follows camera distance so beacons stay clickable when zoomed out
   const sc = Math.min(4, Math.max(0.6, camera.position.distanceTo(controls.target) / 120));
@@ -362,6 +379,11 @@ function loop() {
   frames++; acc += dt;
   if (acc >= 0.5) { fpsEl.textContent = `${Math.round(frames / acc)} fps`; frames = 0; acc = 0; }
   requestAnimationFrame(loop);
+}
+if (TOUCH) { $("hud").classList.add("collapsed"); hudLabel(); $("help").textContent = "Drag: orbit · Pinch: zoom · Two fingers: pan · Tap a beacon · Long-press: custom site"; }
+if (!localStorage.getItem("fw-map.seen")) {
+  localStorage.setItem("fw-map.seen", "1");
+  setTimeout(() => ctx.toast(TOUCH ? "Tap a red beacon to set a charge · Weapons panel bottom-left · ✈ Fly to pilot" : "Click a red beacon to set a charge · Weapons panel bottom-left · ✈ Fly to pilot"), 800);
 }
 sync();
 updateHud();

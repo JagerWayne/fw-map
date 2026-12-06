@@ -22,6 +22,13 @@ export const WEAPONS: Weapon[] = [
   { id: "shell155", label: "155 mm HE shell", kind: "shell", explosiveKg: 6.6, explosive: "tnt", massKg: 43, diameterM: 0.155, cd: 0.3, muzzleMs: 560, note: "M107-type, ~6.6 kg TNT fill" },
   { id: "hydra70", label: "70 mm rocket", kind: "rocket", explosiveKg: 1.1, explosive: "compb", massKg: 10, diameterM: 0.07, cd: 0.4, thrustN: 6000, burnS: 1.1, note: "Hydra-70 class, ~1 kg fill (approx)" },
   { id: "hellfire", label: "Hellfire-class missile", kind: "rocket", explosiveKg: 3.5, explosive: "compb", massKg: 45, diameterM: 0.178, cd: 0.35, thrustN: 12000, burnS: 1.5, note: "~3-4 kg fill (approx), unguided here" },
+  { id: "mortar81", label: "81 mm mortar bomb", kind: "shell", explosiveKg: 0.6, explosive: "compb", massKg: 4.2, diameterM: 0.081, cd: 0.3, muzzleMs: 300, note: "M821-type, ~0.6 kg fill (approx)" },
+  { id: "mortar120", label: "120 mm mortar bomb", kind: "shell", explosiveKg: 2.9, explosive: "compb", massKg: 13.5, diameterM: 0.12, cd: 0.3, muzzleMs: 320, note: "~3 kg fill (approx)" },
+  { id: "how105", label: "105 mm HE shell", kind: "shell", explosiveKg: 2.1, explosive: "tnt", massKg: 15, diameterM: 0.105, cd: 0.3, muzzleMs: 470, note: "M1-type, ~2.1 kg TNT" },
+  { id: "naval127", label: "127 mm naval gun shell", kind: "shell", explosiveKg: 3.6, explosive: "compb", massKg: 32, diameterM: 0.127, cd: 0.3, muzzleMs: 800, note: "5-inch/54-type, ~3.6 kg fill (approx)" },
+  { id: "maverick", label: "Maverick-class missile", kind: "rocket", explosiveKg: 20, explosive: "compb", massKg: 210, diameterM: 0.3, cd: 0.35, thrustN: 13000, burnS: 5, note: "~57 kg warhead, ~20 kg explosive (approx), unguided here" },
+  { id: "mk81", label: "Mk 81 (250 lb)", kind: "bomb", explosiveKg: 44, explosive: "tritonal", massKg: 118, diameterM: 0.23, cd: 0.35, note: "~44 kg tritonal" },
+  { id: "sdb", label: "GBU-39 small-diameter bomb", kind: "bomb", explosiveKg: 17, explosive: "tritonal", massKg: 113, diameterM: 0.19, cd: 0.3, note: "~17 kg fill (approx), unguided here" },
   { id: "mk82", label: "Mk 82 (500 lb)", kind: "bomb", explosiveKg: 87, explosive: "tritonal", massKg: 241, diameterM: 0.273, cd: 0.35, note: "~87 kg tritonal" },
   { id: "mk83", label: "Mk 83 (1,000 lb)", kind: "bomb", explosiveKg: 202, explosive: "tritonal", massKg: 447, diameterM: 0.356, cd: 0.35, note: "~202 kg tritonal" },
   { id: "mk84", label: "Mk 84 (2,000 lb)", kind: "bomb", explosiveKg: 428, explosive: "tritonal", massKg: 925, diameterM: 0.46, cd: 0.35, note: "~428 kg tritonal" },
@@ -83,8 +90,8 @@ export function solveElevation(w: Weapon, from: { x: number; z: number }, dir: [
     const hit = simulate(w, { x: from.x, y: h0, z: from.z, vx: dir[0] * Math.cos(el) * sp, vy: Math.sin(el) * sp, vz: dir[1] * Math.cos(el) * sp }, heightAt, { dt: 0.05 });
     return hit ? Math.hypot(hit.x - from.x, hit.z - from.z) : -1;
   };
-  let prev = range(0.03), prevEl = 0.03;
-  for (let el = 0.035; el < 1.48; el += 0.0087) {
+  let prev = range(0.003), prevEl = 0.003;
+  for (let el = 0.01; el < 1.48; el += 0.0087) {
     const r = range(el);
     if (prev < rangeM && r >= rangeM) { // bracket found: bisect
       let a = prevEl, b = el;

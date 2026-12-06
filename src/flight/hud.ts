@@ -1,7 +1,7 @@
 export interface HudState {
   speedKmh: number; altAsl: number; agl: number; headingDeg: number; pitchDeg: number; rollDeg: number;
   throttle: number; stall: boolean; weapon: string; ammo: number; cam: string; paused: boolean; mouse: boolean;
-  warn: string; pipper: { x: number; y: number } | null; etaS: number | null; fovDeg: number;
+  assist: boolean; compact: boolean; warn: string; pipper: { x: number; y: number } | null; etaS: number | null; fovDeg: number;
 }
 
 const GREEN = "#7dffa0";
@@ -58,19 +58,21 @@ export class FlightHud {
 
     // speed / altitude / throttle
     g.font = "15px ui-monospace, monospace"; g.textAlign = "left";
-    g.fillText(`SPD ${Math.round(s.speedKmh)} km/h`, 40, cy - 10);
-    g.fillText(`MACH ${(s.speedKmh / 3.6 / 340).toFixed(2)}`, 40, cy + 10);
+    const m = s.compact ? 14 : 40;
+    g.fillText(`SPD ${Math.round(s.speedKmh)} km/h`, m, cy - 10);
+    g.fillText(`MACH ${(s.speedKmh / 3.6 / 340).toFixed(2)}`, m, cy + 10);
     g.textAlign = "right";
-    g.fillText(`ALT ${Math.round(s.altAsl)} m`, W - 40, cy - 10);
-    g.fillText(`AGL ${Math.round(s.agl)} m`, W - 40, cy + 10);
+    g.fillText(`ALT ${Math.round(s.altAsl)} m`, W - m, cy - 10);
+    g.fillText(`AGL ${Math.round(s.agl)} m`, W - m, cy + 10);
     g.strokeRect(W - 60, cy + 40, 14, 120); g.fillRect(W - 60, cy + 160 - 120 * s.throttle, 14, 120 * s.throttle);
     g.textAlign = "center"; g.fillText("THR", W - 53, cy + 180);
 
     // weapon block
     g.textAlign = "left"; g.font = "15px ui-monospace, monospace";
-    g.fillText(`WPN  ${s.weapon}  ×${s.ammo}`, 40, H - 90);
-    g.fillText(`CAM  ${s.cam}${s.mouse ? "   MOUSE" : ""}`, 40, H - 68);
-    g.fillStyle = "#cfe"; g.fillText("H: controls   Esc: map", 40, H - 46); g.fillStyle = GREEN;
+    const wy = s.compact ? 100 : H - 90, lx = s.compact ? 14 : 40; // touch screens: keep clear of the on-screen stick
+    g.fillText(`WPN  ${s.weapon}  ×${s.ammo}`, lx, wy);
+    g.fillText(`CAM  ${s.cam}${s.mouse ? "   MOUSE" : ""}${s.assist ? "   ASSIST" : ""}`, lx, wy + 22);
+    if (!s.compact) { g.fillStyle = "#cfe"; g.fillText("H: controls   G: assist   Esc: map", lx, wy + 44); g.fillStyle = GREEN; }
 
     // bomb / rocket impact pipper
     if (s.pipper) {

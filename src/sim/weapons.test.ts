@@ -27,5 +27,7 @@ const rel = solveDrop(weaponById("mk84"), { x: 5000, z: 3000 }, [1, 0], 3000, 18
 const hit = simulate(weaponById("mk84"), { x: rel.x, y: 3000, z: rel.z, vx: 180, vy: 0, vz: 0 }, flat, { dt: 0.1 })!;
 assert.ok(Math.hypot(hit.x - 5000, hit.z - 3000) < 5, `miss ${Math.hypot(hit.x - 5000, hit.z - 3000)} m`);
 
+// every gun/mortar must have a firing solution at 2 km on flat ground
+for (const w of WEAPONS.filter((x) => x.kind === "shell")) assert.ok(solveElevation(w, { x: 0, z: 0 }, [1, 0], 2000, flat) !== null, w.id + " 2 km");
 assert.ok(WEAPONS.every((w) => w.explosiveKg > 0 && w.massKg > w.explosiveKg));
 console.log("weapons OK");

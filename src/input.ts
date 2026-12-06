@@ -1,7 +1,7 @@
 export type Action =
   | "pitchUp" | "pitchDown" | "rollLeft" | "rollRight" | "yawLeft" | "yawRight"
   | "throttleUp" | "throttleDown" | "airbrake" | "fire" | "nextWeapon" | "prevWeapon"
-  | "camera" | "pause" | "reset" | "help" | "mouse" | "invert" | "exit";
+  | "camera" | "pause" | "reset" | "help" | "mouse" | "invert" | "assist" | "exit";
 
 // First code is the rebindable primary key; the rest are fixed aliases.
 const DEFAULTS: Record<Action, string[]> = {
@@ -10,14 +10,14 @@ const DEFAULTS: Record<Action, string[]> = {
   yawLeft: ["KeyQ"], yawRight: ["KeyE"],
   throttleUp: ["ShiftLeft", "KeyX"], throttleDown: ["ControlLeft", "KeyZ"], airbrake: ["KeyB"],
   fire: ["Space"], nextWeapon: ["KeyR"], prevWeapon: ["KeyT"],
-  camera: ["KeyC"], pause: ["KeyP"], reset: ["Backspace"], help: ["KeyH"], mouse: ["KeyM"], invert: ["KeyI"], exit: ["Escape"],
+  camera: ["KeyC"], pause: ["KeyP"], reset: ["Backspace"], help: ["KeyH"], mouse: ["KeyM"], invert: ["KeyI"], assist: ["KeyG"], exit: ["Escape"],
 };
 export const ACTIONS: [Action, string][] = [
   ["pitchDown", "Nose down"], ["pitchUp", "Nose up"], ["rollLeft", "Roll left"], ["rollRight", "Roll right"],
   ["yawLeft", "Yaw left"], ["yawRight", "Yaw right"], ["throttleUp", "Throttle up"], ["throttleDown", "Throttle down"],
   ["airbrake", "Air brake"], ["fire", "Drop bomb / fire"], ["nextWeapon", "Next weapon"], ["prevWeapon", "Previous weapon"],
   ["camera", "Camera (chase / cockpit / weapon)"], ["pause", "Pause"], ["reset", "Respawn"], ["help", "Controls help"],
-  ["mouse", "Toggle mouse flight"], ["invert", "Invert pitch"], ["exit", "Back to map"],
+  ["mouse", "Toggle mouse flight"], ["invert", "Invert pitch"], ["assist", "Flight assist on/off"], ["exit", "Back to map"],
 ];
 const KEY = "fw-map.keys.v1";
 const dead = (v: number, d = 0.12) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 - d));
@@ -30,6 +30,9 @@ export class Input {
   enabled = false;
   invert = false;
   mouseOn = false;
+  /** Easy mode: wings level and nose to the horizon when hands-off, bank limit, auto-throttle near stall, ground avoidance. */
+  assist = localStorage.getItem("fw-map.assist") !== "0";
+  readonly touch = { pitch: 0, roll: 0, thr: 0, fire: false };
   bindings: Record<Action, string[]>;
   private held = new Set<string>();
   private edge = new Set<Action>();
@@ -68,7 +71,9 @@ export class Input {
     if (down) { this.held.add(e.code); if (!e.repeat) acts.forEach((a) => this.edge.add(a)); } else this.held.delete(e.code);
   }
 
-  isHeld(a: Action) { return this.bindings[a].some((c) => this.held.has(c)); }
+  isHeld(a: Action) { return (a === "fire" && this.touch.fire) || this.bindings[a].some((c) => this.held.has(c)); }
+  /** Queue a one-shot action (on-screen buttons). */
+  tap(a: Action) { if (this.enabled) this.edge.add(a); }
   /** True once per press (keyboard or gamepad button). */
   pressed(a: Action) { return this.edge.delete(a); }
   startRebind(a: Action) { this.rebinding = a; this.onChange?.(); }
@@ -85,7 +90,8 @@ export class Input {
     };
     const axis = (pos: Action, neg: Action) => (this.isHeld(pos) ? 1 : 0) - (this.isHeld(neg) ? 1 : 0);
     let pitch = axis("pitchUp", "pitchDown"), roll = axis("rollRight", "rollLeft"), yaw = axis("yawRight", "yawLeft");
-    let thr = axis("throttleUp", "throttleDown");
+    let thr = axis("throttleUp", "throttleDown") + this.touch.thr;
+    pitch += this.touch.pitch; roll += this.touch.roll;
     let air = this.isHeld("airbrake");
 
     const pad = navigator.getGamepads?.().find((p) => p && p.connected);
@@ -101,11 +107,47 @@ export class Input {
     if (this.mouseOn) { roll += dead(this.mouse.x, 0.06); pitch += dead(this.mouse.y, 0.06); }
     if (this.pressed("mouse")) { this.mouseOn = !this.mouseOn; }
     if (this.pressed("invert")) this.invert = !this.invert;
+    if (this.pressed("assist")) { this.assist = !this.assist; localStorage.setItem("fw-map.assist", this.assist ? "1" : "0"); this.onChange?.(); }
     const clamp = (v: number) => Math.max(-1, Math.min(1, v));
     this.sm.pitch = ramp(this.sm.pitch, clamp(pitch) * (this.invert ? -1 : 1));
     this.sm.roll = ramp(this.sm.roll, clamp(roll));
     this.sm.yaw = ramp(this.sm.yaw, clamp(yaw));
     return { pitch: this.sm.pitch, roll: this.sm.roll, yaw: this.sm.yaw, throttleRate: clamp(thr), airbrake: air };
+  }
+
+  /** On-screen flight controls for touch screens: virtual stick (left), throttle and action buttons (right). */
+  buildTouch(): HTMLElement {
+    const root = document.createElement("div");
+    root.id = "touch"; root.hidden = true;
+    root.innerHTML = `<div id="t-stick"><div id="t-knob"></div></div>
+      <div id="t-btns"><button data-hold="thrUp">THR +</button><button data-hold="fire" class="fire">FIRE</button>
+      <button data-hold="thrDown">THR −</button><button data-tap="nextWeapon">WPN</button><button data-tap="camera">CAM</button><button data-tap="help">?</button></div>`;
+    const stick = root.querySelector<HTMLElement>("#t-stick")!, knob = root.querySelector<HTMLElement>("#t-knob")!, R = 55;
+    let id = -1, ox = 0, oy = 0;
+    const set = (dx: number, dy: number) => {
+      const m = Math.hypot(dx, dy), k = m > R ? R / m : 1;
+      knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+      this.touch.roll = dead((dx * k) / R, 0.08); this.touch.pitch = dead((dy * k) / R, 0.08);
+    };
+    stick.addEventListener("pointerdown", (e) => { id = e.pointerId; stick.setPointerCapture(id); const r = stick.getBoundingClientRect(); ox = r.left + r.width / 2; oy = r.top + r.height / 2; set(e.clientX - ox, e.clientY - oy); });
+    stick.addEventListener("pointermove", (e) => { if (e.pointerId === id) set(e.clientX - ox, e.clientY - oy); });
+    const end = (e: PointerEvent) => { if (e.pointerId === id) { id = -1; set(0, 0); } };
+    stick.addEventListener("pointerup", end); stick.addEventListener("pointercancel", end);
+    const hold = (name: string, on: boolean) => {
+      if (name === "fire") { this.touch.fire = on; if (on) this.tap("fire"); }
+      else if (name === "thrUp") this.touch.thr = on ? 1 : 0;
+      else if (name === "thrDown") this.touch.thr = on ? -1 : 0;
+    };
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button")) {
+      if (b.dataset.tap) b.addEventListener("pointerdown", (e) => { e.preventDefault(); this.tap(b.dataset.tap as Action); });
+      const h = b.dataset.hold;
+      if (h) {
+        b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); hold(h, true); });
+        for (const ev of ["pointerup", "pointercancel"]) b.addEventListener(ev, () => hold(h, false));
+      }
+    }
+    root.addEventListener("contextmenu", (e) => e.preventDefault());
+    return root;
   }
 
   /** Controls reference with click-to-rebind buttons. */
@@ -116,6 +158,8 @@ export class Input {
       root.innerHTML = `<header><h3>Flight controls</h3><button data-act="close">×</button></header>
         <table>${ACTIONS.map(([a, t]) => `<tr><td>${t}</td><td><button data-rebind="${a}">${this.isRebinding(a) ? "press a key…" : this.keyLabel(a)}</button>${DEFAULTS[a].length > 1 ? `<small> / ${DEFAULTS[a].slice(1).map(label).join(" ")}</small>` : ""}</td></tr>`).join("")}</table>
         <p><b>Gamepad:</b> right stick pitch/roll · left stick X yaw, Y throttle · A drop · Y next weapon · LB previous · RB camera · B air brake · Start pause · Back respawn.<br>
+        <b>Touch:</b> left stick steers (pull down = nose up) · THR +/− · FIRE · WPN · CAM.<br>
+        <b>Assist (G, off):</b> levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground.<br>
         <b>Mouse flight (M):</b> mouse position relative to the screen centre steers like a stick. <b>I</b> inverts pitch.</p>
         <div class="row"><button data-act="reset">Reset to defaults</button></div>`;
     };

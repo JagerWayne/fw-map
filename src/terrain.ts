@@ -5,7 +5,9 @@ export const LON0 = 14.18, LON1 = 14.58, LAT0 = 35.78, LAT1 = 36.08;
 export const KLON = 90_100, KLAT = 110_950; // metres per degree near 35.9N
 // The baked height data is 40 m. Low quality = 80 m columns (half resolution, a quarter of the voxels),
 // picked at load from localStorage because every grid constant below derives from it.
-export const LOW_QUALITY = typeof localStorage !== "undefined" && localStorage.getItem("fw-map.lowq") === "1";
+const lowq = typeof localStorage !== "undefined" ? localStorage.getItem("fw-map.lowq") : "0";
+// phones/tablets default to Low until the user picks; desktop defaults to High
+export const LOW_QUALITY = lowq === "1" || (lowq === null && typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches);
 const BASE_CELL = 40;
 export const CELL = LOW_QUALITY ? BASE_CELL * 2 : BASE_CELL; // voxel column footprint, m
 const BASE_COLS = Math.ceil(((LON1 - LON0) * KLON) / BASE_CELL), BASE_ROWS = Math.ceil(((LAT1 - LAT0) * KLAT) / BASE_CELL);

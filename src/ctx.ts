@@ -22,4 +22,6 @@ export interface Ctx {
   selected(): Site | null;
   setVE(ve: number): void;
   toast(msg: string): void;
+  /** Ground coords of the live ship nearest (x, z), or null when none are left. */
+  nearestShip(x: number, z: number): { x: number; z: number; vx: number; vz: number } | null;
 }

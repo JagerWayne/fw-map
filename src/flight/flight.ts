@@ -4,10 +4,10 @@ import { Input } from "../input.ts";
 import type { Projectiles } from "../projectiles.ts";
 import { ROCKET_LAUNCH_MS, simulate, weaponById } from "../sim/weapons.ts";
 import { CELL, COLS, LAT1, LON0, ROWS, toXZ, view, WU } from "../terrain.ts";
-import { Aircraft } from "./aircraft.ts";
+import { Aircraft, STALL_MS } from "./aircraft.ts";
 import { FlightHud } from "./hud.ts";
 
-const LOADOUT: [string, number][] = [["mk82", 12], ["mk83", 4], ["mk84", 2], ["hydra70", 38], ["hellfire", 4], ["grandslam", 1], ["moab", 1]];
+const LOADOUT: [string, number][] = [["mk82", 12], ["mk81", 12], ["sdb", 8], ["mk83", 4], ["mk84", 2], ["hydra70", 38], ["hellfire", 4], ["maverick", 2], ["grandslam", 1], ["moab", 1]];
 const MODEL_SCALE = 3; // aircraft model is drawn 3x so it reads from the chase camera
 const CAMS = ["CHASE", "COCKPIT", "WEAPON"];
 const PAD = 15000; // soft area limit around the map, m
@@ -18,11 +18,13 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
   ac.model.scale.setScalar(WU * MODEL_SCALE); ac.model.visible = false;
   ctx.scene.add(ac.model);
   const input = new Input(), hud = new FlightHud(), help = input.buildHelp();
-  document.body.appendChild(help);
+  const touch = input.buildTouch();
+  document.body.append(help, touch);
+  const TOUCH = matchMedia("(pointer: coarse)").matches;
   const btn = document.createElement("button");
   btn.id = "fly-btn"; btn.textContent = "✈ Fly"; document.body.appendChild(btn);
 
-  let active = false, paused = false, crashed = false, crashT = 0, camMode = 0, wi = 0, cooldown = 0, side = 1, frame = 0;
+  let active = false, paused = false, crashed = false, crashT = 0, camMode = 0, wi = 0, cooldown = 0, side = 1, frame = 0, warnT = 0;
   let ammo: Record<string, number> = Object.fromEntries(LOADOUT);
   let saved = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
   let pipper: { x: number; y: number } | null = null, eta: number | null = null;
@@ -45,22 +47,23 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     ctx.controls.enabled = false;
     ctx.setVE(1);
     ctx.camera.near = 0.15; ctx.camera.updateProjectionMatrix();
-    input.enabled = true; hud.show(true);
-    for (const id of ["help", "strike", "modal"]) { const e = el(id); if (e) e.style.display = "none"; }
+    input.enabled = true; hud.show(true); touch.hidden = !TOUCH;
+    for (const id of ["help", "strike", "modal", "hud"]) { const e = el(id); if (e) e.style.display = "none"; }
     btn.textContent = "✈ Map";
     respawn();
-    ctx.toast("Flight mode: press H for controls");
+    ctx.toast(TOUCH ? "Left stick steers · FIRE drops · ? for help" : "W/S pitch · A/D roll · Space fire · H for all controls");
   }
 
   function exit() {
     if (!active) return;
-    active = false; input.enabled = false; help.hidden = true; hud.show(false);
+    ctx.sound.engine(0, false);
+    active = false; input.enabled = false; help.hidden = true; hud.show(false); touch.hidden = true;
     ctx.setVE(2);
     ctx.controls.enabled = true;
     ctx.camera.near = 0.5; ctx.camera.up.set(0, 1, 0); ctx.camera.updateProjectionMatrix();
     ctx.camera.position.copy(saved.pos); ctx.controls.target.copy(saved.target); ctx.controls.update();
     ac.model.visible = false;
-    for (const id of ["help", "strike", "modal"]) { const e = el(id); if (e) e.style.display = ""; }
+    for (const id of ["help", "strike", "modal", "hud"]) { const e = el(id); if (e) e.style.display = ""; }
     btn.textContent = "✈ Fly";
   }
   btn.onclick = () => { ctx.sound.tick(); active ? exit() : enter(); };
@@ -87,6 +90,16 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
     }
     ammo[id]--;
     cooldown = w.kind === "bomb" ? 0.22 : 0.1;
+  }
+
+  /** Easy-mode helpers layered on the pilot's demands. */
+  function assist(cmd: { pitch: number; roll: number; throttleRate: number }) {
+    const roll = ac.rollDeg, agl = ac.pos.y - hf(ac.pos.x, ac.pos.z), C = THREE.MathUtils.clamp;
+    if (Math.abs(cmd.roll) < 0.05) cmd.roll = C(-roll / 25, -0.7, 0.7); // wings level when hands-off
+    else if (Math.abs(roll) > 65 && Math.sign(cmd.roll) === Math.sign(roll)) cmd.roll = 0; // bank limit
+    if (Math.abs(cmd.pitch) < 0.05 && Math.abs(roll) < 35) cmd.pitch = C(-ac.pitchDeg / 15, -0.5, 0.5); // back to the horizon
+    if (ac.speed < STALL_MS + 18) cmd.throttleRate = 1;
+    if (agl < 120 && ac.forward.y < 0) cmd.pitch = Math.max(cmd.pitch, 0.8); // ground avoidance (ignores stick)
   }
 
   function updateCamera(dt: number) {
@@ -140,6 +153,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       if (!paused) {
         if (crashed) { crashT -= dt; if (crashT <= 0) respawn(); }
         else {
+          if (input.assist) assist(cmd);
           ac.update(dt, cmd);
           ac.pos.x = THREE.MathUtils.clamp(ac.pos.x, -PAD, COLS * CELL + PAD); ac.pos.z = THREE.MathUtils.clamp(ac.pos.z, -PAD, ROWS * CELL + PAD);
           if (ac.pos.y <= hf(ac.pos.x, ac.pos.z) + 4 || ac.pos.y <= 3) crash();
@@ -147,6 +161,8 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
           if ((fireEdge || (input.isHeld("fire") && weaponById(LOADOUT[wi][0]).kind === "rocket")) && cooldown <= 0) release();
         }
       }
+      ctx.sound.engine(ac.throttle, !paused && !crashed);
+      if (!paused && !crashed && (ac.stalled || (ac.pos.y - hf(ac.pos.x, ac.pos.z) < 150 && ac.forward.y < -0.05)) && (warnT -= dt) <= 0) { ctx.sound.tick(true); warnT = 0.5; }
       updateCamera(dt);
       if (frame++ % 2 === 0 && !crashed) updatePipper();
       const [wid] = LOADOUT[wi], gh = hf(ac.pos.x, ac.pos.z);
@@ -154,7 +170,7 @@ export function createFlight(ctx: Ctx, projectiles: Projectiles) {
       hud.draw({
         speedKmh: ac.speed * 3.6, altAsl: ac.pos.y, agl: ac.pos.y - gh, headingDeg: ac.headingDeg, pitchDeg: ac.pitchDeg, rollDeg: ac.rollDeg,
         throttle: ac.throttle, stall: ac.stalled && !crashed, weapon: weaponById(wid).label, ammo: ammo[wid], cam: CAMS[camMode],
-        paused, mouse: input.mouseOn, pipper: crashed ? null : pipper, etaS: eta, fovDeg: ctx.camera.fov,
+        paused, mouse: input.mouseOn, assist: input.assist, compact: TOUCH, pipper: crashed ? null : pipper, etaS: eta, fovDeg: ctx.camera.fov,
         warn: crashed ? "CRASHED" : ac.pos.y - gh < 150 && ac.forward.y < -0.05 ? "PULL UP" : outside ? "LEAVING AREA" : "",
       });
     },

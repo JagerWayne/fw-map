@@ -31,6 +31,7 @@ button.danger { background: #a3221a; border-color: #d4473d; font-weight: 700; fl
 #hud.collapsed #hud-body, #hud.collapsed #reset { display: none; }
 #quality { position: fixed; left: 10px; top: 28px; font-size: 12px; padding: 3px 8px; opacity: .85; }
 #toast { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); background: #000c; padding: 6px 14px; border-radius: 6px; pointer-events: none; z-index: 20; }
+#mute { position: fixed; left: 10px; top: 84px; font-size: 12px; padding: 3px 8px; opacity: .85; z-index: 6; }
 #fly-btn { position: fixed; left: 10px; top: 56px; font-size: 12px; padding: 3px 10px; z-index: 6; }
 #fhud { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
 #strike { position: fixed; left: 12px; bottom: 34px; width: 300px; max-height: 70vh; overflow: auto; padding: 8px 12px; z-index: 5; background: #101c2af0; border: 1px solid #2c4560; border-radius: 8px; box-shadow: 0 8px 30px #0008; }
@@ -45,3 +46,35 @@ button.danger { background: #a3221a; border-color: #d4473d; font-weight: 700; fl
 #help-ov table { width: 100%; border-collapse: collapse; margin: 8px 0; }
 #help-ov td { padding: 2px 4px; border-bottom: 1px solid #243a52; }
 #help-ov td button { min-width: 80px; }
+#strike details { margin: 4px 0; }
+#strike summary { cursor: pointer; opacity: .8; }
+#touch { position: fixed; inset: 0; pointer-events: none; z-index: 7; user-select: none; -webkit-user-select: none; touch-action: none; }
+#t-stick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); width: 150px; height: 150px; border-radius: 50%; background: #ffffff14; border: 2px solid #ffffff40; pointer-events: auto; touch-action: none; }
+#t-knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px; border-radius: 50%; background: #7dffa055; border: 2px solid #7dffa0aa; }
+#t-btns { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(3, 64px); gap: 8px; pointer-events: auto; }
+#t-btns button { height: 56px; font-weight: 700; background: #25405ccc; touch-action: none; }
+#t-btns .fire { background: #a3221acc; border-color: #d4473d; }
+
+/* phones / small screens: everything fits, panels become bottom sheets, bigger touch targets */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 520px) {
+  body { font-size: 14px; }
+  button { padding: 8px 12px; min-height: 36px; }
+  #quality, #fly-btn, #mute { left: auto; right: 10px; font-size: 13px; }
+  #quality { top: 8px; } #fly-btn { top: 52px; } #mute { top: 96px; }
+  #fps { top: 6px; }
+  #help { display: none; }
+  #hud { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 55vh; border-radius: 12px 12px 0 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 8; }
+  #hud.collapsed { max-height: none; }
+  #modal { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; max-height: 70vh; border-radius: 12px 12px 0 0; z-index: 9; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  #strike { left: 8px; right: 8px; bottom: 56px; width: auto; max-height: 55vh; }
+  #strike.collapsed { right: auto; }
+  #help-ov { width: 94vw; }
+  #count { font-size: 80px; }
+  #toast { bottom: 120px; max-width: 90vw; text-align: center; }
+  #hud table { font-size: 12px; }
+}
+@media (max-width: 420px) {
+  #t-stick { width: 124px; height: 124px; }
+  #t-btns { grid-template-columns: repeat(3, 54px); gap: 6px; }
+  #t-btns button { height: 50px; padding: 4px; font-size: 12px; }
+}

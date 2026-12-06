@@ -13,11 +13,14 @@ npm run build
 
 Shift+click the terrain to place a custom site.
 
-## Weapons & flight
-- **Strike panel** (bottom-left): pick a weapon (Mk 82/83/84 bombs, 155 mm shell, Hydra 70, Hellfire, Grand Slam, MOAB), then click the map to fire. Shells fly a drag-affected ballistic path and detonate with the weapon’s explosive fill and fuze via the same blast model.
-- **✈ Fly**: arcade flight sim over the island. Release bombs/rockets with a live impact pipper. Press **H** for the control list and rebinding (keyboard, mouse, gamepad). Esc returns to the map.
-- **Quality** button (top-left): Low = 80 m columns (half resolution) for more fps; persisted in localStorage.
-- Weapon figures are rounded public values, approximate.
+## Weapons, ships & flight
+- **Weapons panel** (bottom-left): guns & mortars (81/120 mm mortar, 105/155 mm, 127 mm naval), rockets & missiles (Hydra 70, Hellfire, Maverick) and bombs (Mk 81–84, GBU-39, Grand Slam, MOAB). Press *Aim & fire* and tap the map. Rounds fly a drag-affected ballistic path and detonate through the same blast model.
+- **Ships**: five vessels sail around the islands. Blast overpressure damages and sinks them; *Strike ship* fires at the nearest one with target lead.
+- **✈ Fly**: arcade flight sim with an impact pipper. **Assist** (G, on by default) levels the wings when you let go, limits bank, adds throttle near stall and pulls up near the ground. H shows all controls and rebinding (keyboard, mouse, gamepad).
+- **Phones**: on-screen stick + THR/FIRE/WPN/CAM buttons in flight, bottom-sheet panels, long-press for a custom site, Low quality by default.
+- **Sound**: synthesized launch, whistle, engine, warning and blast sounds; mute button top-left.
+- **Quality**: Low = 80 m columns (half resolution); saved in localStorage.
+- Weapon figures are rounded public values; ship damage thresholds are rough guesses. Approximate.
 
 ## Data
 - Factory sites: Government of Malta fireworks-factories register (data.gov.mt), via SafeZone Malta. Refresh with `npm run extract` (see `scripts/extract.mjs`).

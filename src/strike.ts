@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { Ctx } from "./ctx.ts";
 import type { Projectiles } from "./projectiles.ts";
 import { raycastHeightfield } from "./sim/blastPhysics.ts";
-import { ROCKET_LAUNCH_MS, solveDrop, solveElevation, weaponById, WEAPONS } from "./sim/weapons.ts";
+import { ROCKET_LAUNCH_MS, simulate, solveDrop, solveElevation, weaponById, WEAPONS } from "./sim/weapons.ts";
 import { view, WU } from "./terrain.ts";
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -15,7 +15,7 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   root.innerHTML = `
     <header><h3>Weapons</h3><button id="st-t" title="Expand">+</button></header>
     <div id="st-body">
-      <label>Weapon <select id="st-w">${WEAPONS.map((w) => `<option value="${w.id}">${w.label} · ${w.explosiveKg} kg</option>`).join("")}</select></label>
+      <label>Weapon <select id="st-w">${(["shell", "rocket", "bomb"] as const).map((k) => `<optgroup label="${{ shell: "Guns & mortars", rocket: "Rockets & missiles", bomb: "Bombs" }[k]}">${WEAPONS.filter((w) => w.kind === k).map((w) => `<option value="${w.id}">${w.label} · ${w.explosiveKg} kg</option>`).join("")}</optgroup>`).join("")}</select></label>
       <small id="st-note"></small>
       <div id="st-bomb">
         <label>Release altitude (m): <b id="st-alt-v">3000</b><input id="st-alt" type="range" min="300" max="9000" step="100" value="3000"></label>
@@ -26,13 +26,15 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
         <label>Range (km): <b id="st-rng-v">6</b><input id="st-rng" type="range" min="0.5" max="25" step="0.5" value="6"></label>
         <label>Launcher bearing from target (°): <b id="st-brg-v">270</b><input id="st-brg" type="range" min="0" max="359" value="270"></label>
       </div>
+      <details><summary>More options</summary>
       <label>Salvo: <b id="st-n-v">1</b><input id="st-n" type="range" min="1" max="12" value="1"></label>
       <label>Spread (m): <b id="st-sc-v">30</b><input id="st-sc" type="range" min="0" max="200" step="5" value="30"></label>
       <label>Fuze <select id="st-fz"><option value="0">Impact</option><option value="30">Airburst 30 m</option><option value="100">Airburst 100 m</option><option value="300">Airburst 300 m</option></select></label>
       <label>Time <select id="st-ts"><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
         <input id="st-fol" type="checkbox" checked> follow shot</label>
-      <div class="row"><button id="st-arm">Aim &amp; fire</button><button id="st-site">Strike selected site</button></div>
-      <small id="st-msg">Press the button, then click the terrain. Esc disarms.</small>
+      </details>
+      <div class="row"><button id="st-arm">Aim &amp; fire</button><button id="st-site">Strike selected site</button><button id="st-ship">Strike ship</button></div>
+      <small id="st-msg">Pick a weapon, press Aim &amp; fire, then tap the map.</small>
     </div>`;
   document.body.appendChild(root);
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
@@ -58,20 +60,29 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   $("st-t").onclick = () => { root.classList.toggle("collapsed"); $("st-t").textContent = root.classList.contains("collapsed") ? "+" : "–"; };
   $("st-arm").onclick = () => { ctx.sound.tick(); setArmed(!armed); if (armed) say("Click the terrain to strike. Esc disarms."); };
   $("st-site").onclick = () => { const s = ctx.selected(); if (!s) return say("Select a factory beacon first."); ctx.sound.tick(); strikeAt(s.x, s.z); };
+  $("st-ship").onclick = () => {
+    const t = ctx.controls.target, s = ctx.nearestShip(t.x / WU, t.z / WU);
+    if (!s) return say("No ships left. Reset map to bring them back.");
+    ctx.sound.tick();
+    const tof = strikeAt(s.x, s.z, true); // lead the target: aim where it will be when the round arrives
+    if (tof !== undefined) strikeAt(s.x + s.vx * tof, s.z + s.vz * tof);
+  };
   addEventListener("keydown", (e) => { if (e.code === "Escape" && armed) setArmed(false); });
 
   const hf = (x: number, z: number) => ctx.terrain.heightAt(x, z);
   const jitter = (m: number) => (Math.random() + Math.random() - 1) * m; // triangular distribution
 
-  function strikeAt(tx: number, tz: number) {
+  /** Fire at (tx, tz). dry=true only returns the time of flight (s) without launching. */
+  function strikeAt(tx: number, tz: number, dry = false): number | undefined {
     const weapon = w(), n = +$<HTMLInputElement>("st-n").value, scatter = +$<HTMLInputElement>("st-sc").value;
     const fuzeAgl = +$<HTMLSelectElement>("st-fz").value, interval = 0.25;
     if (weapon.kind === "bomb") {
       const hd = rad(+$<HTMLInputElement>("st-hdg").value), dir: [number, number] = [Math.sin(hd), -Math.cos(hd)];
       const alt = +$<HTMLInputElement>("st-alt").value, spd = +$<HTMLInputElement>("st-spd").value;
-      if (alt <= hf(tx, tz) + 50) return say("Release altitude is below the target terrain.");
+      if (alt <= hf(tx, tz) + 50) return void say("Release altitude is below the target terrain.");
       const rel = solveDrop(weapon, { x: tx, z: tz }, dir, alt, spd, hf);
-      if (!rel) return say("No drop solution.");
+      if (!rel) return void say("No drop solution.");
+      if (dry) return simulate(weapon, { x: rel.x, y: alt, z: rel.z, vx: dir[0] * spd, vy: 0, vz: dir[1] * spd }, hf, { dt: 0.1 })?.t;
       for (let i = 0; i < n; i++) { // a stick laid along the track, centred on the aim point
         const along = -spd * interval * (i - (n - 1) / 2), side = jitter(scatter);
         projectiles.launch(weapon, { x: rel.x + dir[0] * along - dir[1] * side, y: alt, z: rel.z + dir[1] * along + dir[0] * side, vx: dir[0] * spd, vy: 0, vz: dir[1] * spd }, { fuzeAgl });
@@ -82,7 +93,8 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
       const from = { x: tx + Math.sin(b) * range, z: tz - Math.cos(b) * range }, dir: [number, number] = [-Math.sin(b), Math.cos(b)];
       const speed = weapon.muzzleMs ?? ROCKET_LAUNCH_MS;
       const el = solveElevation(weapon, from, dir, range, hf, weapon.muzzleMs);
-      if (el === null) return say(`Out of range at ${range / 1000} km. Try a shorter range.`);
+      if (el === null) return void say(`Out of range at ${range / 1000} km. Try a shorter range.`);
+      if (dry) return simulate(weapon, { x: from.x, y: hf(from.x, from.z) + 2, z: from.z, vx: dir[0] * Math.cos(el) * speed, vy: Math.sin(el) * speed, vz: dir[1] * Math.cos(el) * speed }, hf, { dt: 0.05 })?.t;
       for (let i = 0; i < n; i++) {
         const yaw = jitter(scatter / range), pitch = el + jitter(scatter / range) * 0.5, a = Math.atan2(dir[1], dir[0]) + yaw;
         projectiles.launch(weapon, { x: from.x, y: hf(from.x, from.z) + 2, z: from.z, vx: Math.cos(a) * Math.cos(pitch) * speed, vy: Math.sin(pitch) * speed, vz: Math.sin(a) * Math.cos(pitch) * speed }, { delay: i * interval, fuzeAgl });
