@@ -65,31 +65,22 @@
       <button class="fm-btn" data-act="weapon">🚀 Weapon</button>
     </div>
     <div class="fm-screen" data-screen="explode" hidden>
-      <button class="fm-btn fm-row" data-go="types"><span>Type</span><span id="fm-type"></span><span>›</span></button>
-      <div class="fm-label">Quantity (kg) <small id="re-val"></small></div>
-      <div class="fm-qty"><button id="q-minus" aria-label="Less">−</button><input id="neq-n" type="number" min="1" max="1000000" step="1" value="1000" aria-label="Quantity in kg" /><button id="q-plus" aria-label="More">+</button></div>
-      <input id="neq-r" type="range" min="0" max="1000" value="333" aria-label="Quantity slider" />
+      <select id="expl" data-title="Explosive type"></select>
+      <div class="fm-label">TNT equivalence <small id="re-val"></small></div>
+      <input id="neq-n" data-title="Quantity (kg)" type="number" min="1" max="1000000" step="1" value="1000" />
+      <input id="neq-r" type="range" min="0" max="1000" value="333" hidden />
       <div class="fm-chips" id="qty-presets"><button data-kg="100">100 kg</button><button data-kg="1000">1 t</button><button data-kg="10000">10 t</button><button data-kg="500000">500 t</button></div>
-      <div class="fm-label">Countdown (s)</div>
-      <div class="fm-chips" id="cd-chips"><button data-s="0">0</button><button data-s="3">3</button><button data-s="5">5</button><button data-s="10">10</button></div>
-      <input id="dl" type="hidden" value="5" />
+      <input id="dl" data-title="Countdown (s)" type="number" min="0" max="60" step="1" value="5" />
       <div class="fm-nav"><button data-go="xextra">Extra</button><button class="fm-fire" id="fire-x">💥 Detonate</button></div>
     </div>
-    <div class="fm-screen" data-screen="types" hidden><div class="fm-list" id="fm-types"></div><select id="expl" hidden></select></div>
     <div class="fm-screen" data-screen="xextra" hidden>
-      <label>Burst type
-        <select id="burst"><option value="ground">Ground burst</option><option value="air">Elevated / airburst</option></select>
-      </label>
-      <label id="h-row" hidden>Burst height (m)
-        <input id="h-n" type="number" min="1" max="2000" value="50" />
-      </label>
+      <div><select id="burst" data-title="Burst type"><option value="ground">Ground burst</option><option value="air">Elevated / airburst</option></select></div>
+      <div id="h-row" hidden><input id="h-n" data-title="Burst height (m)" type="number" min="1" max="2000" value="50" /></div>
     </div>
     <div class="fm-screen" data-screen="weapon" hidden>
-      <button class="fm-btn fm-row" data-go="weapons"><span>Type</span><span id="fm-weapon"></span><span>›</span></button>
       <small id="fm-note"></small>
       <div class="fm-nav"><button data-go="wextra">Extra</button><button class="fm-fire" id="fire-w">🚀 Fire</button></div>
     </div>
-    <div class="fm-screen" data-screen="weapons" hidden><div class="fm-list" id="fm-weapons"></div></div>
     <div class="fm-screen" data-screen="wextra" hidden></div>
   </div>
 
@@ -112,23 +103,13 @@
       <p id="update-status" style="display:none"></p>
       <div class="row"><button class="pwa-install" hidden>Install app</button><button id="to-menu">Title menu</button></div>
       <p class="ios-hint" hidden>iPhone / iPad: tap Share, then Add to Home Screen.</p>
-      <label>Wind speed (m/s): <b id="ws-v">5</b>
-        <input id="ws" type="range" min="0" max="30" value="5" />
-      </label>
-      <label>Wind blows toward (°, 0=N 90=E): <b id="wd-v">90</b>
-        <input id="wd" type="range" min="0" max="359" value="90" />
-      </label>
+      <div><b id="ws-v" hidden>5</b><input id="ws" data-title="Wind speed (m/s)" type="range" min="0" max="30" value="5" /></div>
+      <div><b id="wd-v" hidden>90</b><input id="wd" data-title="Wind blows toward (°, 0=N 90=E)" type="range" min="0" max="359" value="90" /></div>
       <label class="check"><input id="show-fw" type="checkbox" /> Show fireworks factories</label>
       <button id="quality" title="Low quality uses 80 m voxel columns (half resolution) for more fps">Quality: High</button>
-      <label>Pixel size: <b id="px-v">3</b>× <small>(bigger = chunkier and faster)</small>
-        <input id="px" type="range" min="1" max="4" value="3" />
-      </label>
-      <label>Visual scale ×<b id="vs-v">1</b> <small>(crater / fireball size only; metrics stay true)</small>
-        <input id="vs" type="range" min="1" max="10" value="1" />
-      </label>
-      <label>Camera shake: <b id="sk-v">40</b>%
-        <input id="sk" type="range" min="0" max="100" value="40" />
-      </label>
+      <div><b id="px-v" hidden>3</b><input id="px" data-title="Pixel size" type="range" min="1" max="4" value="3" /></div>
+      <div><b id="vs-v" hidden>1</b><input id="vs" data-title="Visual scale (×)" type="range" min="1" max="10" value="1" /></div>
+      <div><b id="sk-v" hidden>40</b><input id="sk" data-title="Camera shake (%)" type="range" min="0" max="100" value="40" /></div>
       <div class="row"><button id="assist-btn">Flight assist: ON</button><button id="keys-btn">Flight controls</button></div>
       <p id="help"></p>
       <p><small>Version <span class="app-ver"></span></small></p>

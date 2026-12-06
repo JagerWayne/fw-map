@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "tsc && vite build && node tools/pwa-files.mjs",
     "preview": "vite preview",
-    "test": "node src/sim/blastPhysics.test.ts && node src/sim/weapons.test.ts",
+    "test": "node src/sim/blastPhysics.test.ts && node src/sim/weapons.test.ts && node src/ui/stepper.test.ts",
     "extract": "node scripts/extract.mjs",
     "terrain": "node scripts/build-terrain.mjs",
     "towns": "node scripts/build-towns.mjs",

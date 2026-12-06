@@ -10,6 +10,7 @@ import { BlastPool, Shake, Sound, worldPos } from "./fx.ts";
 import { Projectiles } from "./projectiles.ts";
 import { warhead, WEAPONS } from "./sim/weapons.ts";
 import { createShell, type Mode } from "./ui/shell.ts";
+import { mountSteppers, stepper } from "./ui/stepper.ts";
 import { HAZE, PixelPass, skyTexture } from "./gfx/pixel.ts";
 import { createSea } from "./gfx/water.ts";
 import { Clouds } from "./gfx/clouds.ts";
@@ -220,8 +221,6 @@ const sync = () => {
   localStorage.setItem("fw-map.shake", el.sk.value);
   $("h-row").hidden = el.burst.value !== "air";
   $("re-val").textContent = `RE ${EXPLOSIVES[el.expl.value as ExplosiveId].re}`;
-  $("fm-type").textContent = EXPLOSIVES[el.expl.value as ExplosiveId].label;
-  for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.classList.toggle("on", b.dataset.s === el.dl.value);
   $("fire-x").textContent = +el.dl.value > 0 ? "⏱ Start Countdown" : "💥 Detonate";
   if (sel) { updateHud(); updateAction(); }
 };
@@ -234,13 +233,6 @@ el.neqN.oninput = () => {
 for (const k of ["expl", "burst", "h", "ws", "wd", "dl", "vs", "sk"] as const) el[k].addEventListener("input", sync);
 el.sk.value = localStorage.getItem("fw-map.shake") ?? "40";
 
-// quantity − / +: one step of the current order of magnitude (24 -> 34 / 14, 100 -> 200 / 90)
-const stepQty = (dir: 1 | -1) => {
-  const v = Math.max(1, Math.round(+el.neqN.value || 1)), st = 10 ** Math.floor(Math.log10(dir > 0 ? v : Math.max(1, v - 1)));
-  el.neqN.value = String(Math.min(1e6, Math.max(1, v + dir * st))); el.neqN.dispatchEvent(new Event("input"));
-};
-$("q-minus").onclick = () => stepQty(-1); $("q-plus").onclick = () => stepQty(1);
-for (const b of document.querySelectorAll<HTMLElement>("#cd-chips [data-s]")) b.onclick = () => { el.dl.value = b.dataset.s!; sync(); };
 for (const b of document.querySelectorAll<HTMLElement>("#qty-presets [data-kg]")) b.onclick = () => { el.neqN.value = b.dataset.kg!; el.neqN.dispatchEvent(new Event("input")); };
 
 const goal = { target: new THREE.Vector3(), pos: new THREE.Vector3(), on: false };
@@ -278,8 +270,7 @@ function placeMenu() {
 function showScreen(name: string) {
   for (const sc of fmenu.querySelectorAll<HTMLElement>(".fm-screen")) sc.hidden = sc.dataset.screen !== name;
   $("fm-back").style.visibility = stack.length > 1 ? "visible" : "hidden";
-  if (name === "weapon") { $("fm-weapon").textContent = strike.weaponLabel; $("fm-note").textContent = strike.weapon.note; }
-  if (name === "weapons") buildWeaponList();
+  if (name === "weapon") $("fm-note").textContent = strike.weapon.note;
   placeMenu();
 }
 function goScreen(name: string) { stack.push(name); showScreen(name); }
@@ -305,24 +296,6 @@ function placeChip() { // follows the reticle each frame
   const x = Math.min(Math.max(8, (chipPos.x * 0.5 + 0.5) * innerWidth - w / 2), innerWidth - w - 8);
   const y = Math.min(Math.max(top, (-chipPos.y * 0.5 + 0.5) * innerHeight - h - 26), innerHeight - h - 90);
   chip.style.transform = `translate(${x}px, ${y}px)`;
-}
-// explosive types and weapons as big list buttons (same style as the menu)
-for (const [id, v] of Object.entries(EXPLOSIVES)) {
-  const b = document.createElement("button"); b.className = "fm-btn"; b.textContent = `${v.label} · RE ${v.re}`;
-  b.onclick = () => { el.expl.value = id; sync(); backScreen(); };
-  $("fm-types").appendChild(b);
-}
-function buildWeaponList() {
-  const list = $("fm-weapons");
-  if (!list.childElementCount) for (const [g, f] of GROUPS) {
-    const h = document.createElement("div"); h.className = "fm-group"; h.textContent = g; list.appendChild(h);
-    for (const w of WEAPONS.filter(f)) {
-      const b = document.createElement("button"); b.className = "fm-btn"; b.dataset.id = w.id; b.textContent = `${w.label} · ${size(w)}`;
-      b.onclick = () => { strike.setWeapon(w.id); backScreen(); };
-      list.appendChild(b);
-    }
-  }
-  for (const b of list.querySelectorAll<HTMLElement>("[data-id]")) b.classList.toggle("on", b.dataset.id === strike.weapon.id);
 }
 fmenu.addEventListener("click", (e) => {
   const t = e.target as HTMLElement, go = t.closest<HTMLElement>("[data-go]"), a = t.closest<HTMLElement>("[data-act]");
@@ -649,6 +622,8 @@ if (!localStorage.getItem("fw-map.seen")) {
   localStorage.setItem("fw-map.seen", "1");
   setTimeout(() => ctx.toast(TOUCH ? "Tap anywhere to pick a target · Fly to pilot" : "Click anywhere to pick a target · Fly to pilot"), 800);
 }
+mountSteppers(document.body);
+document.querySelector('[data-screen="weapon"]')!.prepend(stepper($<HTMLSelectElement>("st-w"), "Weapon")); // after strike.ts filled the list
 sync();
 updateHud();
 loop();

@@ -18,19 +18,19 @@ export function createStrike(ctx: Ctx, projectiles: Projectiles) {
   root.innerHTML = `
       <select id="st-w" hidden>${GROUPS.map(([g, f]) => `<optgroup label="${g}">${WEAPONS.filter(f).map((w) => `<option value="${w.id}">${w.label} · ${size(w)}</option>`).join("")}</optgroup>`).join("")}</select>
       <div id="st-bomb">
-        <label>Release altitude (m): <b id="st-alt-v">3000</b><input id="st-alt" type="range" min="300" max="9000" step="100" value="3000"></label>
-        <label>Ground speed (m/s): <b id="st-spd-v">180</b><input id="st-spd" type="range" min="80" max="300" step="5" value="180"></label>
-        <label>Track heading (°, direction of travel): <b id="st-hdg-v">90</b><input id="st-hdg" type="range" min="0" max="359" value="90"></label>
+        <div><b id="st-alt-v" hidden>3000</b><input id="st-alt" data-title="Release altitude (m)" type="range" min="300" max="9000" step="100" value="3000"></div>
+        <div><b id="st-spd-v" hidden>180</b><input id="st-spd" data-title="Ground speed (m/s)" type="range" min="80" max="300" step="5" value="180"></div>
+        <div><b id="st-hdg-v" hidden>90</b><input id="st-hdg" data-title="Track heading (°, direction of travel)" type="range" min="0" max="359" value="90"></div>
       </div>
       <div id="st-gun">
-        <label>Range (km): <b id="st-rng-v">6</b><input id="st-rng" type="range" min="0.5" max="25" step="0.5" value="6"></label>
-        <label>Launcher bearing from target (°): <b id="st-brg-v">270</b><input id="st-brg" type="range" min="0" max="359" value="270"></label>
+        <div><b id="st-rng-v" hidden>6</b><input id="st-rng" data-title="Range (km)" type="range" min="0.5" max="25" step="0.5" value="6"></div>
+        <div><b id="st-brg-v" hidden>270</b><input id="st-brg" data-title="Launcher bearing from target (°)" type="range" min="0" max="359" value="270"></div>
       </div>
-      <label>Salvo: <b id="st-n-v">1</b><input id="st-n" type="range" min="1" max="12" value="1"></label>
-      <label>Spread (m): <b id="st-sc-v">30</b><input id="st-sc" type="range" min="0" max="200" step="5" value="30"></label>
-      <label>Fuze <select id="st-fz"><option value="0">Impact</option><option value="30">Airburst 30 m</option><option value="100">Airburst 100 m</option><option value="300">Airburst 300 m</option><option value="550">Airburst 550 m (nuclear)</option></select></label>
-      <label>Time <select id="st-ts"><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select>
-        <input id="st-fol" type="checkbox" checked> follow shot</label>`;
+      <div><b id="st-n-v" hidden>1</b><input id="st-n" data-title="Salvo" type="range" min="1" max="12" value="1"></div>
+      <div><b id="st-sc-v" hidden>30</b><input id="st-sc" data-title="Spread (m)" type="range" min="0" max="200" step="5" value="30"></div>
+      <div><select id="st-fz" data-title="Fuze"><option value="0">Impact</option><option value="30">Airburst 30 m</option><option value="100">Airburst 100 m</option><option value="300">Airburst 300 m</option><option value="550">Airburst 550 m (nuclear)</option></select></div>
+      <div><select id="st-ts" data-title="Time scale"><option value="1">×1</option><option value="2">×2</option><option value="4">×4</option></select></div>
+      <label><input id="st-fol" type="checkbox" checked> Follow shot</label>`;
   document.querySelector('[data-screen="wextra"]')!.appendChild(root);
   const $ = <T extends HTMLElement>(id: string) => root.querySelector<T>("#" + id)!;
   let onChange = () => {};
