@@ -20,7 +20,7 @@ export function stepper(el: HTMLInputElement | HTMLSelectElement, title: string)
   const wrap = isList ? true : max - min === 359; // 0..359 headings wrap; everything else clamps
   const sizes = isList ? [1] : SIZES.filter((s) => s * unit <= max - min);
   const out = document.createElement("output"), cap = document.createElement("div");
-  cap.className = "stp-t"; out.className = "stp-v";
+  cap.className = "stp-t"; out.className = isList ? "stp-v stp-list" : "stp-v";
   const btn = (dir: 1 | -1, s: number) => {
     const b = document.createElement("button");
     b.type = "button"; b.dataset.dir = String(dir); b.dataset.s = String(s);

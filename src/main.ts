@@ -222,6 +222,7 @@ const sync = () => {
   localStorage.setItem("fw-map.shake", el.sk.value);
   $("h-row").hidden = el.burst.value !== "air";
   $("re-val").textContent = `RE ${EXPLOSIVES[el.expl.value as ExplosiveId].re}`;
+  for (const b of document.querySelectorAll<HTMLElement>("#qty-presets [data-kg]")) b.classList.toggle("on", b.dataset.kg === el.neqN.value);
   $("fire-x").textContent = +el.dl.value > 0 ? "⏱ Start Countdown" : "💥 Detonate";
   if (sel) { updateHud(); updateAction(); }
 };
